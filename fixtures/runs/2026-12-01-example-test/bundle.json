@@ -1,0 +1,348 @@
+{
+ "schema_version": 1,
+ "id": "2026-12-01-example-test",
+ "origin": "example",
+ "kind": "test",
+ "project": {
+  "name": "Examples"
+ },
+ "question": "Example: does the tuned controller balance the pole in every episode?",
+ "status": "done",
+ "created_at": "2026-12-01T12:00:00Z",
+ "started_at": "2026-12-01T12:01:00Z",
+ "ended_at": "2026-12-01T12:03:35Z",
+ "failure": null,
+ "models": {
+  "lead": "example-lead-model",
+  "agents": [
+   "example-agent-model"
+  ]
+ },
+ "harness_version": "atelier@example",
+ "sources": [
+  {
+   "id": "S1",
+   "url": "https://example.org/sources/1",
+   "title": "Example source: tuning a balance controller",
+   "quote": "An example passage: a derivative term removed the falls seen with a proportional term alone.",
+   "quote_verified": true,
+   "chars": 17200,
+   "sha256": "c8ab686a311147c3f6b8c664f70029f9b0b4a4e14b3bcf4e543f0d3cf3481c25",
+   "read_depth": "full"
+  }
+ ],
+ "plan": {
+  "version": 1,
+  "approved_at": "2026-12-01T12:01:00Z",
+  "rules_sha256": "036e7b376ac995ca090c4c8dd2374184e3111021359f54647ba8b3cbe89ca7d7",
+  "intent": "Test the tuned controller against the untuned one over 25,000 simulated episodes on each of three seeds.",
+  "hypotheses": [
+   {
+    "id": "H1",
+    "text": "The tuned controller balances the pole in every episode, where the untuned one never does [S1]."
+   },
+   {
+    "id": "H2",
+    "text": "The tuned controller uses less force."
+   }
+  ],
+  "experiments": [
+   {
+    "id": "E1",
+    "hypothesis_id": "H1",
+    "title": "Share of episodes balanced, three seeds",
+    "measures": "success_rate",
+    "est_gpu_minutes": 0
+   },
+   {
+    "id": "E2",
+    "hypothesis_id": "H2",
+    "title": "Mean force, three seeds",
+    "measures": "mean_abs_force",
+    "est_gpu_minutes": 0
+   }
+  ],
+  "pass_rules": [
+   {
+    "hypothesis": "H1",
+    "experiment": "E1",
+    "metric": "success_rate",
+    "compare_to": "untuned",
+    "better": "higher",
+    "seeds": 3,
+    "supported": {
+     "mean_gain_min": 1.0,
+     "every_seed_improves": true
+    },
+    "refuted": {
+     "mean_gain_max": 0.5
+    }
+   },
+   {
+    "hypothesis": "H2",
+    "experiment": "E2",
+    "metric": "mean_abs_force",
+    "compare_to": "untuned",
+    "better": "lower",
+    "seeds": 3,
+    "supported": {
+     "mean_gain_min": 0.5,
+     "every_seed_improves": true
+    },
+    "refuted": {
+     "mean_gain_max": 0.0
+    }
+   }
+  ],
+  "compute": {
+   "vms": [],
+   "gpu_shares": 0
+  },
+  "limits": {
+   "gpu_budget_seconds": 600,
+   "cpu_job_seconds": 600,
+   "jobs_per_experiment": 4,
+   "identical_failures": 2,
+   "agent_turns": 60,
+   "wall_clock_seconds": 1500,
+   "no_progress_seconds": 480
+  }
+ },
+ "tracks": [
+  {
+   "id": "T1",
+   "title": "Single agent",
+   "status": "done",
+   "workspace": null,
+   "agent": {
+    "harness": "example-harness",
+    "model": "example-agent-model"
+   }
+  }
+ ],
+ "experiments": [
+  {
+   "id": "E1",
+   "track_id": "T1",
+   "gpu_seconds": 0.0,
+   "status": "done"
+  },
+  {
+   "id": "E2",
+   "track_id": "T1",
+   "gpu_seconds": 0.0,
+   "status": "done"
+  }
+ ],
+ "jobs": [
+  {
+   "id": "J1",
+   "experiment_id": "E1",
+   "track_id": "T1",
+   "kind": "sim",
+   "command": "python episodes.py --controller tuned --episodes 25000 --seed 0",
+   "inputs": [],
+   "outputs": [],
+   "exit_code": 0,
+   "gpu_seconds": 0.0,
+   "started_at": "2026-12-01T12:01:05Z",
+   "ended_at": "2026-12-01T12:01:25Z",
+   "log_tail": []
+  },
+  {
+   "id": "J2",
+   "experiment_id": "E1",
+   "track_id": "T1",
+   "kind": "sim",
+   "command": "python episodes.py --controller tuned --episodes 25000 --seed 1",
+   "inputs": [],
+   "outputs": [],
+   "exit_code": 0,
+   "gpu_seconds": 0.0,
+   "started_at": "2026-12-01T12:01:26Z",
+   "ended_at": "2026-12-01T12:01:46Z",
+   "log_tail": []
+  },
+  {
+   "id": "J3",
+   "experiment_id": "E1",
+   "track_id": "T1",
+   "kind": "sim",
+   "command": "python episodes.py --controller tuned --episodes 25000 --seed 2",
+   "inputs": [],
+   "outputs": [],
+   "exit_code": 0,
+   "gpu_seconds": 0.0,
+   "started_at": "2026-12-01T12:01:47Z",
+   "ended_at": "2026-12-01T12:02:07Z",
+   "log_tail": []
+  },
+  {
+   "id": "J4",
+   "experiment_id": "E1",
+   "track_id": "T1",
+   "kind": "cpu",
+   "command": "python mean.py success_rate",
+   "inputs": [],
+   "outputs": [],
+   "exit_code": 0,
+   "gpu_seconds": 0.0,
+   "started_at": "2026-12-01T12:02:08Z",
+   "ended_at": "2026-12-01T12:02:10Z",
+   "log_tail": []
+  },
+  {
+   "id": "J5",
+   "experiment_id": "E2",
+   "track_id": "T1",
+   "kind": "sim",
+   "command": "python episodes.py --controller tuned --episodes 25000 --seed 0 --measure force",
+   "inputs": [],
+   "outputs": [],
+   "exit_code": 0,
+   "gpu_seconds": 0.0,
+   "started_at": "2026-12-01T12:02:15Z",
+   "ended_at": "2026-12-01T12:02:35Z",
+   "log_tail": []
+  },
+  {
+   "id": "J6",
+   "experiment_id": "E2",
+   "track_id": "T1",
+   "kind": "sim",
+   "command": "python episodes.py --controller tuned --episodes 25000 --seed 1 --measure force",
+   "inputs": [],
+   "outputs": [],
+   "exit_code": 0,
+   "gpu_seconds": 0.0,
+   "started_at": "2026-12-01T12:02:36Z",
+   "ended_at": "2026-12-01T12:02:56Z",
+   "log_tail": []
+  },
+  {
+   "id": "J7",
+   "experiment_id": "E2",
+   "track_id": "T1",
+   "kind": "sim",
+   "command": "python episodes.py --controller tuned --episodes 25000 --seed 2 --measure force",
+   "inputs": [],
+   "outputs": [],
+   "exit_code": 0,
+   "gpu_seconds": 0.0,
+   "started_at": "2026-12-01T12:02:57Z",
+   "ended_at": "2026-12-01T12:03:17Z",
+   "log_tail": []
+  },
+  {
+   "id": "J8",
+   "experiment_id": "E2",
+   "track_id": "T1",
+   "kind": "cpu",
+   "command": "python mean.py mean_abs_force",
+   "inputs": [],
+   "outputs": [],
+   "exit_code": 0,
+   "gpu_seconds": 0.0,
+   "started_at": "2026-12-01T12:03:18Z",
+   "ended_at": "2026-12-01T12:03:20Z",
+   "log_tail": []
+  }
+ ],
+ "metrics": [
+  {
+   "id": "E1:success_rate_seed0",
+   "experiment_id": "E1",
+   "name": "success_rate_seed0",
+   "value": 1.0,
+   "baseline": 0.0,
+   "job_id": "J1"
+  },
+  {
+   "id": "E1:success_rate_seed1",
+   "experiment_id": "E1",
+   "name": "success_rate_seed1",
+   "value": 0.99996,
+   "baseline": 0.0,
+   "job_id": "J2"
+  },
+  {
+   "id": "E1:success_rate_seed2",
+   "experiment_id": "E1",
+   "name": "success_rate_seed2",
+   "value": 0.99992,
+   "baseline": 0.0,
+   "job_id": "J3"
+  },
+  {
+   "id": "E1:success_rate",
+   "experiment_id": "E1",
+   "name": "success_rate",
+   "value": 0.99996,
+   "baseline": 0.0,
+   "job_id": "J4"
+  },
+  {
+   "id": "E2:mean_abs_force_seed0",
+   "experiment_id": "E2",
+   "name": "mean_abs_force_seed0",
+   "value": 2.91,
+   "baseline": 4.2,
+   "job_id": "J5"
+  },
+  {
+   "id": "E2:mean_abs_force_seed1",
+   "experiment_id": "E2",
+   "name": "mean_abs_force_seed1",
+   "value": 2.88,
+   "baseline": 4.18,
+   "job_id": "J6"
+  },
+  {
+   "id": "E2:mean_abs_force_seed2",
+   "experiment_id": "E2",
+   "name": "mean_abs_force_seed2",
+   "value": 2.95,
+   "baseline": 4.22,
+   "job_id": "J7"
+  },
+  {
+   "id": "E2:mean_abs_force",
+   "experiment_id": "E2",
+   "name": "mean_abs_force",
+   "value": 2.913,
+   "baseline": 4.2,
+   "job_id": "J8"
+  }
+ ],
+ "verdicts": [
+  {
+   "hypothesis_id": "H1",
+   "verdict": "inconclusive",
+   "computed": true,
+   "evidence": "Mean gain 0.99996 over 3 seeds [E1:success_rate]: under the 1.0 that supported needs, over the 0.5 that refuted needs.",
+   "agent_note": "Three episodes in 75,000 fell. In practice the controller holds, but the rule asks for every episode."
+  },
+  {
+   "hypothesis_id": "H2",
+   "verdict": "supported",
+   "computed": true,
+   "evidence": "Mean gain 1.287 over 3 seeds [E2:mean_abs_force], and every seed improved: over the 0.5 that supported needs.",
+   "agent_note": null
+  }
+ ],
+ "report_md": "# Example: a test run with pass rules\n\nThis is an example run. Nothing in it was measured.\n\nThe pass rules were frozen when the plan was approved, and the verdicts below were computed from them.\n\n- H1 is inconclusive. The tuned controller balanced the pole in 74,997 of 75,000 episodes, a mean of 0.99996 [E1:success_rate]. The rule asks for a gain of 1.0 over a controller that never balances.\n- H2 is supported. The mean force fell from 4.2 to 2.913 [E2:mean_abs_force], and it fell on every seed.\n\nThe method follows the one source [S1].\n",
+ "next_directions": [
+  "Look at the three episodes that fell."
+ ],
+ "board": [],
+ "decisions": [],
+ "samples": [],
+ "usage": {
+  "gpu_seconds": 0.0,
+  "web_calls": 0,
+  "tokens_in": 30550,
+  "tokens_out": 2480,
+  "wall_seconds": 155.0
+ },
+ "media": []
+}

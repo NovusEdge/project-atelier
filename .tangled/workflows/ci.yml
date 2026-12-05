@@ -1,0 +1,51 @@
+# Every test and build check is a `just` recipe, so `just ci` on your machine runs them. The
+# sign-off check runs only here, on a pull request.
+workflows:
+  python:
+    when:
+      - event: ["push"]
+        branch: ["main"]
+      - event: ["pull_request"]
+        branch: ["main"]
+    engine: microvm
+    image: almalinux10
+    clone:
+      depth: 50
+    environment:
+      UV_PYTHON: "3.13"
+    steps:
+      - name: Every commit of a pull request is signed off
+        command: |
+          set -euo pipefail
+          if [ "$TANGLED_PIPELINE_KIND" = pull_request ]; then
+            git fetch --depth=50 "$TANGLED_REPO_URL" "$TANGLED_PR_TARGET_BRANCH"
+            ci/signoff.sh FETCH_HEAD..HEAD
+          fi
+      # Tangled's almalinux10 image adds git to the stock AlmaLinux base, which has no tar or gzip.
+      - name: Install tar and gzip
+        command: sudo dnf install -y -q tar gzip
+      - name: Install uv, just and Godot
+        command: ci/setup.sh python
+      - name: Ruff, the test suites, the example runs and their index
+        command: |
+          export PATH="$HOME/.local/bin:$PATH"
+          just ci-python
+
+  web:
+    when:
+      - event: ["push"]
+        branch: ["main"]
+      - event: ["pull_request"]
+        branch: ["main"]
+    engine: microvm
+    image: almalinux10
+    steps:
+      # The official Node build also links libatomic, which the stock base lacks too.
+      - name: Install tar, gzip and libatomic
+        command: sudo dnf install -y -q tar gzip libatomic
+      - name: Install Node, pnpm and just
+        command: ci/setup.sh web
+      - name: Frozen install, generated types, lint, tests, build and type check
+        command: |
+          export PATH="$HOME/.local/bin:$PATH"
+          just ci-web

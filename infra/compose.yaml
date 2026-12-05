@@ -1,0 +1,61 @@
+name: atelier
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: atelier
+      POSTGRES_PASSWORD: atelier
+      POSTGRES_DB: atelier
+    ports:
+      # Not 5432, so a Postgres already installed on a laptop does not block this one.
+      - "127.0.0.1:54329:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atelier -d atelier"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  # The CPU host. `docker compose --profile deploy up -d --build`; local development starts only
+  # db. Settings come from infra/.env, see infra/README.md.
+  api:
+    profiles: [deploy]
+    build:
+      context: ..
+      dockerfile: api/Dockerfile
+    env_file: ../api/.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://atelier:atelier@db:5432/atelier
+      PUBLIC_BASE_URL: https://${SITE_ADDRESS:?set SITE_ADDRESS in infra/.env}
+      SERVE_FIXTURES: "false"
+    volumes:
+      - /srv/artifacts:/srv/artifacts  # model outputs copied from the GPU box (api/app/artifacts.py)
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  caddy:
+    profiles: [deploy]
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS}
+      BASIC_AUTH_USER: ${BASIC_AUTH_USER:?set BASIC_AUTH_USER in infra/.env}
+      BASIC_AUTH_HASH: ${BASIC_AUTH_HASH:?set BASIC_AUTH_HASH in infra/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - /srv/web:/srv/web:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [api]
+    restart: unless-stopped
+
+volumes:
+  db-data:
+  caddy-data:
+  caddy-config:

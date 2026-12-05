@@ -1,0 +1,65 @@
+{
+ "schema_version": 1,
+ "runs": [
+  {
+   "id": "2026-12-01-example-failed",
+   "question": "Example: does label smoothing help when the training set is tiny?",
+   "kind": "explore",
+   "origin": "example",
+   "status": "failed",
+   "created_at": "2026-12-01T13:00:00Z",
+   "verdicts": {
+    "supported": 0,
+    "refuted": 0,
+    "inconclusive": 0
+   },
+   "experiments": 1,
+   "has_video": false
+  },
+  {
+   "id": "2026-12-01-example-test",
+   "question": "Example: does the tuned controller balance the pole in every episode?",
+   "kind": "test",
+   "origin": "example",
+   "status": "done",
+   "created_at": "2026-12-01T12:00:00Z",
+   "verdicts": {
+    "supported": 1,
+    "refuted": 0,
+    "inconclusive": 1
+   },
+   "experiments": 2,
+   "has_video": false
+  },
+  {
+   "id": "2026-12-01-example-web-only",
+   "question": "Example: does the order of training examples matter for a small language model?",
+   "kind": "explore",
+   "origin": "example",
+   "status": "done",
+   "created_at": "2026-12-01T11:00:00Z",
+   "verdicts": {
+    "supported": 0,
+    "refuted": 0,
+    "inconclusive": 2
+   },
+   "experiments": 0,
+   "has_video": false
+  },
+  {
+   "id": "2026-12-01-example-explore",
+   "question": "Example: does a wider hidden layer lower the validation loss of a small classifier?",
+   "kind": "explore",
+   "origin": "example",
+   "status": "done",
+   "created_at": "2026-12-01T10:00:00Z",
+   "verdicts": {
+    "supported": 1,
+    "refuted": 1,
+    "inconclusive": 1
+   },
+   "experiments": 3,
+   "has_video": true
+  }
+ ]
+}

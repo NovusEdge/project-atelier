@@ -1,0 +1,35 @@
+[project]
+name = "atelier-api"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "dbos==3.7.0",
+    "fastapi>=0.165.0",
+    "httpx>=0.29.0",
+    "psycopg[binary]>=3.3.9",
+    "pydantic-ai-slim[openai]>=2.75.0",
+    "pydantic-settings>=2.16.3",
+    "sqlalchemy>=2.1.9",
+    "uvicorn[standard]>=0.54.0",
+]
+
+[dependency-groups]
+dev = ["pytest>=9.2.0", "pytest-asyncio>=1.3.0", "ruff>=0.17.6"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "C90", "N", "PLR0915"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.per-file-ignores]
+"app/fixtures.py" = ["E501"]  # placeholder prose in string literals
+"app/llm.py" = ["E501"]  # prompt text

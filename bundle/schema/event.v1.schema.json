@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Atelier run event, version 1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "seq", "ts", "track", "source", "type", "message"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "seq": {"type": "integer", "minimum": 1},
+    "ts": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"},
+    "track": {"type": ["string", "null"]},
+    "source": {"enum": ["lead", "agent", "run", "web"]},
+    "type": {"type": "string", "minLength": 1},
+    "message": {"type": "string"},
+    "name": {"type": "string"},
+    "experiment_id": {"type": "string"},
+    "job_id": {"type": "string"},
+    "status": {"type": "string"},
+    "value": {"type": "number"},
+    "gpu_seconds": {"type": "number"}
+  }
+}

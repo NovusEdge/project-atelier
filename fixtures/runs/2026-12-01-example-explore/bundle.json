@@ -1,0 +1,387 @@
+{
+ "schema_version": 1,
+ "id": "2026-12-01-example-explore",
+ "origin": "example",
+ "kind": "explore",
+ "project": {
+  "name": "Examples"
+ },
+ "question": "Example: does a wider hidden layer lower the validation loss of a small classifier?",
+ "status": "done",
+ "created_at": "2026-12-01T10:00:00Z",
+ "started_at": "2026-12-01T10:01:00Z",
+ "ended_at": "2026-12-01T10:05:10Z",
+ "failure": null,
+ "models": {
+  "lead": "example-lead-model",
+  "agents": [
+   "example-agent-model"
+  ]
+ },
+ "harness_version": "atelier@example",
+ "sources": [
+  {
+   "id": "S1",
+   "url": "https://example.org/sources/1",
+   "title": "Example source: width and validation loss",
+   "quote": "An example passage: widening the hidden layer lowered validation loss until the layer held 512 units.",
+   "quote_verified": true,
+   "chars": 18400,
+   "sha256": "f90d9b25852d26fc395b5dcbdb8ba57cad981e34735677a814e522bffa48d90e",
+   "read_depth": "full"
+  },
+  {
+   "id": "S2",
+   "url": "https://example.org/sources/2",
+   "title": "Example source: when a third layer helps",
+   "quote": "An example passage: a third layer helped only when the training set was large.",
+   "quote_verified": true,
+   "chars": 16050,
+   "sha256": "7fbe9c65aa4f30fcc83e9888353d9957d10fdcfd50dab4a86cbbded0aa8fd549",
+   "read_depth": "full"
+  },
+  {
+   "id": "S3",
+   "url": "https://example.org/sources/3",
+   "title": "Example source: a survey of small classifiers",
+   "quote": "An example passage that the run did not find in the text it read.",
+   "quote_verified": false,
+   "chars": 2400,
+   "sha256": "b6f77c666713a1d56ca59b4311049cd718aa6e3b966d8c894b725a22dcbe4ca7",
+   "read_depth": "abstract"
+  }
+ ],
+ "plan": {
+  "version": 1,
+  "approved_at": "2026-12-01T10:01:00Z",
+  "rules_sha256": null,
+  "intent": "Find whether width or depth lowers validation loss more, by training each change against a baseline of width 128 and two layers.",
+  "hypotheses": [
+   {
+    "id": "H1",
+    "text": "Doubling the hidden width lowers validation loss [S1]."
+   },
+   {
+    "id": "H2",
+    "text": "A third layer lowers validation loss further [S2]."
+   },
+   {
+    "id": "H3",
+    "text": "The wider model's predictions look smoother in a rendered clip."
+   }
+  ],
+  "experiments": [
+   {
+    "id": "E1",
+    "hypothesis_id": "H1",
+    "title": "Width 256 against width 128, two seeds",
+    "measures": "val_loss",
+    "est_gpu_minutes": 2
+   },
+   {
+    "id": "E2",
+    "hypothesis_id": "H2",
+    "title": "Three layers against two",
+    "measures": "val_loss",
+    "est_gpu_minutes": 2
+   },
+   {
+    "id": "E3",
+    "hypothesis_id": "H3",
+    "title": "Render a clip and a still",
+    "measures": "frames_rendered",
+    "est_gpu_minutes": 0
+   }
+  ],
+  "pass_rules": [],
+  "compute": {
+   "vms": [],
+   "gpu_shares": 1
+  },
+  "limits": {
+   "gpu_budget_seconds": 600,
+   "cpu_job_seconds": 600,
+   "jobs_per_experiment": 4,
+   "identical_failures": 2,
+   "agent_turns": 60,
+   "wall_clock_seconds": 1500,
+   "no_progress_seconds": 480
+  }
+ },
+ "tracks": [
+  {
+   "id": "T1",
+   "title": "Single agent",
+   "status": "done",
+   "workspace": null,
+   "agent": {
+    "harness": "example-harness",
+    "model": "example-agent-model"
+   }
+  }
+ ],
+ "experiments": [
+  {
+   "id": "E1",
+   "track_id": "T1",
+   "gpu_seconds": 93.5,
+   "status": "done"
+  },
+  {
+   "id": "E2",
+   "track_id": "T1",
+   "gpu_seconds": 61.5,
+   "status": "done"
+  },
+  {
+   "id": "E3",
+   "track_id": "T1",
+   "gpu_seconds": 0.0,
+   "status": "done"
+  }
+ ],
+ "jobs": [
+  {
+   "id": "J1",
+   "experiment_id": "web",
+   "track_id": "T1",
+   "kind": "web",
+   "command": "ph web search 'hidden layer width small classifier' --n 5",
+   "inputs": [],
+   "outputs": [],
+   "exit_code": 0,
+   "gpu_seconds": 0.0,
+   "started_at": "2026-12-01T10:01:05Z",
+   "ended_at": "2026-12-01T10:01:06Z",
+   "log_tail": []
+  },
+  {
+   "id": "J2",
+   "experiment_id": "E1",
+   "track_id": "T1",
+   "kind": "gpu",
+   "command": "python train.py --config config.yaml --seed 0",
+   "inputs": [
+    {
+     "path": "E1/config.yaml",
+     "sha256": "6afedfd64a7c22b8a9ca32385f8e9aaf853ce5755d656bb87225dc01232b3b14",
+     "bytes": 32
+    }
+   ],
+   "outputs": [
+    {
+     "path": "E1/out/seed0/metrics.json",
+     "sha256": "1e2bba0a96afdacffbc0d84c13b1078fdfe31d24437076f9137a804102ac14d0",
+     "bytes": 19
+    }
+   ],
+   "exit_code": 0,
+   "gpu_seconds": 48.6,
+   "started_at": "2026-12-01T10:01:10Z",
+   "ended_at": "2026-12-01T10:02:00Z",
+   "log_tail": [
+    "epoch 3 val_loss 0.412"
+   ]
+  },
+  {
+   "id": "J3",
+   "experiment_id": "E1",
+   "track_id": "T1",
+   "kind": "gpu",
+   "command": "python train.py --config config.yaml --seed 1",
+   "inputs": [
+    {
+     "path": "E1/config.yaml",
+     "sha256": "6afedfd64a7c22b8a9ca32385f8e9aaf853ce5755d656bb87225dc01232b3b14",
+     "bytes": 32
+    }
+   ],
+   "outputs": [
+    {
+     "path": "E1/out/seed1/metrics.json",
+     "sha256": "0375172582b45481cec4eac8dffdc47613e6f120a56b4d06cbfeb98059d53df3",
+     "bytes": 19
+    }
+   ],
+   "exit_code": 0,
+   "gpu_seconds": 44.9,
+   "started_at": "2026-12-01T10:02:04Z",
+   "ended_at": "2026-12-01T10:02:50Z",
+   "log_tail": [
+    "epoch 3 val_loss 0.405"
+   ]
+  },
+  {
+   "id": "J4",
+   "experiment_id": "E2",
+   "track_id": "T1",
+   "kind": "gpu",
+   "command": "python train.py --config config.yaml --seed 0",
+   "inputs": [
+    {
+     "path": "E2/config.yaml",
+     "sha256": "2871f7ff49cd453560e03be3be6e6299b305fbe6618b2c978b55f442f2ebc56c",
+     "bytes": 32
+    }
+   ],
+   "outputs": [
+    {
+     "path": "E2/out/seed0/metrics.json",
+     "sha256": "76540c1abf68fb252bfcc54dc53fea855eed72b76c54a113f28659edddb01895",
+     "bytes": 19
+    }
+   ],
+   "exit_code": 0,
+   "gpu_seconds": 61.5,
+   "started_at": "2026-12-01T10:02:54Z",
+   "ended_at": "2026-12-01T10:03:56Z",
+   "log_tail": [
+    "epoch 3 val_loss 0.598"
+   ]
+  },
+  {
+   "id": "J5",
+   "experiment_id": "E3",
+   "track_id": "T1",
+   "kind": "cpu",
+   "command": "python render.py --frames 30 --out out",
+   "inputs": [],
+   "outputs": [
+    {
+     "path": "E3/out/rollout.mp4",
+     "sha256": "f401bf53a29673f590a46d532b16d6e8b67f166a9266c120ad5bf77a85875326",
+     "bytes": 8049
+    },
+    {
+     "path": "E3/out/first-frame.png",
+     "sha256": "d0b3459b63cee745674cfa7cbc6d9671e743607a4d68af3742ffa2b6a69f12b6",
+     "bytes": 1327
+    }
+   ],
+   "exit_code": 0,
+   "gpu_seconds": 0.0,
+   "started_at": "2026-12-01T10:04:00Z",
+   "ended_at": "2026-12-01T10:04:20Z",
+   "log_tail": [
+    "wrote out/rollout.mp4",
+    "wrote out/first-frame.png"
+   ]
+  }
+ ],
+ "metrics": [
+  {
+   "id": "E1:val_loss_seed0",
+   "experiment_id": "E1",
+   "name": "val_loss_seed0",
+   "value": 0.412,
+   "baseline": 0.53,
+   "job_id": "J2"
+  },
+  {
+   "id": "E1:val_loss_seed1",
+   "experiment_id": "E1",
+   "name": "val_loss_seed1",
+   "value": 0.405,
+   "baseline": 0.527,
+   "job_id": "J3"
+  },
+  {
+   "id": "E2:val_loss",
+   "experiment_id": "E2",
+   "name": "val_loss",
+   "value": 0.598,
+   "baseline": 0.53,
+   "job_id": "J4"
+  },
+  {
+   "id": "E3:frames_rendered",
+   "experiment_id": "E3",
+   "name": "frames_rendered",
+   "value": 30,
+   "baseline": null,
+   "job_id": "J5"
+  }
+ ],
+ "verdicts": [
+  {
+   "hypothesis_id": "H1",
+   "verdict": "supported",
+   "computed": false,
+   "evidence": "Validation loss fell on both seeds: from 0.53 to 0.412 [E1:val_loss_seed0] and from 0.527 to 0.405 [E1:val_loss_seed1].",
+   "agent_note": null
+  },
+  {
+   "hypothesis_id": "H2",
+   "verdict": "refuted",
+   "computed": false,
+   "evidence": "The third layer raised validation loss from 0.53 to 0.598 [E2:val_loss].",
+   "agent_note": null
+  },
+  {
+   "hypothesis_id": "H3",
+   "verdict": "inconclusive",
+   "computed": false,
+   "evidence": "The clip and the still were rendered [E3:frames_rendered], but looking at them is not a measurement.",
+   "agent_note": null
+  }
+ ],
+ "report_md": "# Example: a wider hidden layer\n\nThis is an example run. Nothing in it was measured: the numbers were written by hand to show what a run's record holds.\n\n## What was asked\n\nWhether a wider hidden layer lowers the validation loss of a small classifier. One source says width helps up to a point [S1], and another says a third layer helps only when the training set is large [S2].\n\n## What the run found\n\n| Experiment | Change | Validation loss |\n|---|---|---|\n| E1, seed 0 | width 128 to 256 | 0.412 [E1:val_loss_seed0] |\n| E1, seed 1 | width 128 to 256 | 0.405 [E1:val_loss_seed1] |\n| E2 | a third layer | 0.598 [E2:val_loss] |\n\nWidth helped on both seeds. The third layer did not: its loss is above the baseline of 0.53.\n\nE3 rendered a clip and a still [E3:frames_rendered]. In this example both are a test pattern.\n\n## Limits\n\nTwo seeds are few. A citation written as code, such as `ph cite [S1]`, stays as text.\n",
+ "next_directions": [
+  "Repeat E1 on five seeds.",
+  "Try a width of 512, where the first source says the gain stops."
+ ],
+ "board": [
+  {
+   "id": "B1",
+   "ts": "2026-12-01T10:02:51Z",
+   "track_id": "T1",
+   "kind": "finding",
+   "text": "Width 256 beats width 128 on both seeds.",
+   "to": null
+  }
+ ],
+ "decisions": [
+  {
+   "ts": "2026-12-01T10:01:00Z",
+   "tool": "start_agent",
+   "reason": "Three small experiments fit one agent.",
+   "detail": {
+    "track": "T1"
+   }
+  }
+ ],
+ "samples": [
+  {
+   "prompt": "A point at (0.2, 0.8)",
+   "answers": {
+    "width 128": "class A",
+    "width 256": "class B"
+   }
+  }
+ ],
+ "usage": {
+  "gpu_seconds": 155.0,
+  "web_calls": 1,
+  "tokens_in": 48210,
+  "tokens_out": 6120,
+  "wall_seconds": 250.0
+ },
+ "media": [
+  {
+   "experiment_id": "E3",
+   "name": "rollout.mp4",
+   "path": "media/E3-rollout.mp4",
+   "sha256": "f401bf53a29673f590a46d532b16d6e8b67f166a9266c120ad5bf77a85875326",
+   "bytes": 8049,
+   "job_id": "J5"
+  },
+  {
+   "experiment_id": "E3",
+   "name": "first-frame.png",
+   "path": "media/E3-first-frame.png",
+   "sha256": "d0b3459b63cee745674cfa7cbc6d9671e743607a4d68af3742ffa2b6a69f12b6",
+   "bytes": 1327,
+   "job_id": "J5"
+  }
+ ]
+}

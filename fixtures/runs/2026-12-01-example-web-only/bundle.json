@@ -1,0 +1,179 @@
+{
+ "schema_version": 1,
+ "id": "2026-12-01-example-web-only",
+ "origin": "example",
+ "kind": "explore",
+ "project": {
+  "name": "Examples"
+ },
+ "question": "Example: does the order of training examples matter for a small language model?",
+ "status": "done",
+ "created_at": "2026-12-01T11:00:00Z",
+ "started_at": "2026-12-01T11:01:00Z",
+ "ended_at": "2026-12-01T11:01:30Z",
+ "failure": null,
+ "models": {
+  "lead": "example-lead-model",
+  "agents": [
+   "example-agent-model"
+  ]
+ },
+ "harness_version": "atelier@example",
+ "sources": [
+  {
+   "id": "S1",
+   "url": "https://example.org/sources/1",
+   "title": "Example source: easy examples first",
+   "quote": "An example passage: training on short sentences first lowered the final loss.",
+   "quote_verified": true,
+   "chars": 4210,
+   "sha256": "54213733a20f2ff2709564b3c06440e6ebb48662338e8e4c2127671f441d9826",
+   "read_depth": "abstract"
+  },
+  {
+   "id": "S2",
+   "url": "https://example.org/sources/2",
+   "title": "Example source: order by length",
+   "quote": "An example passage: ordering by length helped only in the first epoch.",
+   "quote_verified": true,
+   "chars": 3870,
+   "sha256": "7f92a0937ab4b695232a362481a89ca9fc3d4ae0bcc44abf60a949e1ff97393a",
+   "read_depth": "abstract"
+  }
+ ],
+ "plan": {
+  "version": 1,
+  "approved_at": "2026-12-01T11:01:00Z",
+  "rules_sha256": null,
+  "intent": "Find whether ordering the training data by difficulty changes the final loss.",
+  "hypotheses": [
+   {
+    "id": "H1",
+    "text": "Easy examples first lowers the final loss [S1]."
+   },
+   {
+    "id": "H2",
+    "text": "The gain is gone after the first epoch [S2]."
+   }
+  ],
+  "experiments": [
+   {
+    "id": "E1",
+    "hypothesis_id": "H1",
+    "title": "Ordered against shuffled, one epoch",
+    "measures": "val_loss",
+    "est_gpu_minutes": 3
+   },
+   {
+    "id": "E2",
+    "hypothesis_id": "H2",
+    "title": "Ordered against shuffled, three epochs",
+    "measures": "val_loss",
+    "est_gpu_minutes": 6
+   }
+  ],
+  "pass_rules": [],
+  "compute": {
+   "vms": [],
+   "gpu_shares": 0
+  },
+  "limits": {
+   "gpu_budget_seconds": 600,
+   "cpu_job_seconds": 600,
+   "jobs_per_experiment": 4,
+   "identical_failures": 2,
+   "agent_turns": 60,
+   "wall_clock_seconds": 1500,
+   "no_progress_seconds": 480
+  }
+ },
+ "tracks": [
+  {
+   "id": "T1",
+   "title": "Single agent",
+   "status": "done",
+   "workspace": null,
+   "agent": {
+    "harness": "example-harness",
+    "model": "example-agent-model"
+   }
+  }
+ ],
+ "experiments": [],
+ "jobs": [
+  {
+   "id": "J1",
+   "experiment_id": "web",
+   "track_id": "T1",
+   "kind": "web",
+   "command": "ph web search 'curriculum order small language models' --n 5",
+   "inputs": [],
+   "outputs": [],
+   "exit_code": 0,
+   "gpu_seconds": 0.0,
+   "started_at": "2026-12-01T11:01:03Z",
+   "ended_at": "2026-12-01T11:01:04Z",
+   "log_tail": []
+  },
+  {
+   "id": "J2",
+   "experiment_id": "web",
+   "track_id": "T1",
+   "kind": "web",
+   "command": "ph web fetch https://example.org/sources/1",
+   "inputs": [],
+   "outputs": [],
+   "exit_code": 0,
+   "gpu_seconds": 0.0,
+   "started_at": "2026-12-01T11:01:07Z",
+   "ended_at": "2026-12-01T11:01:08Z",
+   "log_tail": []
+  },
+  {
+   "id": "J3",
+   "experiment_id": "web",
+   "track_id": "T1",
+   "kind": "web",
+   "command": "ph web fetch https://example.org/sources/2",
+   "inputs": [],
+   "outputs": [],
+   "exit_code": 0,
+   "gpu_seconds": 0.0,
+   "started_at": "2026-12-01T11:01:11Z",
+   "ended_at": "2026-12-01T11:01:12Z",
+   "log_tail": []
+  }
+ ],
+ "metrics": [],
+ "verdicts": [
+  {
+   "hypothesis_id": "H1",
+   "verdict": "inconclusive",
+   "computed": false,
+   "evidence": "No experiment ran, so nothing was measured.",
+   "agent_note": null
+  },
+  {
+   "hypothesis_id": "H2",
+   "verdict": "inconclusive",
+   "computed": false,
+   "evidence": "No experiment ran, so nothing was measured.",
+   "agent_note": null
+  }
+ ],
+ "report_md": "# Example: a run that only read\n\nThis is an example run. Nothing in it was measured.\n\nBoth sources order their training data by difficulty and report a gain [S1] [S2]. Each used a dataset this run did not have, so neither planned experiment was started. The question stays open.\n",
+ "next_directions": [
+  "Run E1 once a dataset is at hand."
+ ],
+ "board": [],
+ "decisions": [],
+ "samples": [],
+ "usage": {
+  "gpu_seconds": 0.0,
+  "web_calls": 3,
+  "tokens_in": 21400,
+  "tokens_out": 1900,
+  "wall_seconds": 30.0
+ },
+ "media": []
+}

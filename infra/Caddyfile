@@ -1,0 +1,28 @@
+# Routes of the CPU host. SITE_ADDRESS is the sslip.io name, for example 203-0-113-7.sslip.io; Caddy
+# gets its Let's Encrypt certificate on first request.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	# The run gateway: ph web and, with the pivot, the board, jobs, proposals, publish and the LLM gateway,
+	# called from the run VMs. A per-run (later per-track) bearer token, checked by the API, is the
+	# credential. The LLM gateway streams server-sent events, so responses are flushed at once.
+	handle /api/runs/* {
+		reverse_proxy api:8000 {
+			flush_interval -1
+		}
+	}
+
+	# No login: anyone with the URL can use the site and approve a run. To restore it, put back at
+	# the top of this block:
+	# basic_auth { {$BASIC_AUTH_USER} {$BASIC_AUTH_HASH} }
+	handle {
+		handle /api/* {
+			reverse_proxy api:8000
+		}
+		handle {
+			root * /srv/web
+			try_files {path} /index.html
+			file_server
+		}
+	}
+}

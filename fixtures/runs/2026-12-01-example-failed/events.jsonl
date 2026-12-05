@@ -1,0 +1,10 @@
+{"schema_version": 1, "seq": 1, "ts": "2026-12-01T13:01:00Z", "track": "T1", "source": "agent", "type": "tool", "message": "{\"command\": \"cat plan.json\"}", "name": "Bash"}
+{"schema_version": 1, "seq": 2, "ts": "2026-12-01T13:01:04Z", "track": "T1", "source": "run", "type": "experiment", "message": "J1 GPU job started: python train.py --smoothing 0.1 --batch 4096", "status": "running", "experiment_id": "E1", "job_id": "J1"}
+{"schema_version": 1, "seq": 3, "ts": "2026-12-01T13:01:17Z", "track": "T1", "source": "run", "type": "experiment", "message": "J1 GPU job failed (exit 1)", "status": "failed", "gpu_seconds": 12.4, "experiment_id": "E1", "job_id": "J1"}
+{"schema_version": 1, "seq": 4, "ts": "2026-12-01T13:01:17Z", "track": "T1", "source": "run", "type": "error", "message": "J1 failed: RuntimeError: CUDA out of memory", "experiment_id": "E1", "job_id": "J1"}
+{"schema_version": 1, "seq": 5, "ts": "2026-12-01T13:01:20Z", "track": "T1", "source": "agent", "type": "text", "message": "Out of memory at batch 4096. I run it once more to see whether it repeats."}
+{"schema_version": 1, "seq": 6, "ts": "2026-12-01T13:01:22Z", "track": "T1", "source": "run", "type": "experiment", "message": "J2 GPU job started: python train.py --smoothing 0.1 --batch 4096", "status": "running", "experiment_id": "E1", "job_id": "J2"}
+{"schema_version": 1, "seq": 7, "ts": "2026-12-01T13:01:34Z", "track": "T1", "source": "run", "type": "experiment", "message": "J2 GPU job failed (exit 1)", "status": "failed", "gpu_seconds": 11.9, "experiment_id": "E1", "job_id": "J2"}
+{"schema_version": 1, "seq": 8, "ts": "2026-12-01T13:01:34Z", "track": "T1", "source": "run", "type": "error", "message": "J2 failed: RuntimeError: CUDA out of memory", "experiment_id": "E1", "job_id": "J2"}
+{"schema_version": 1, "seq": 9, "ts": "2026-12-01T13:01:35Z", "track": "T1", "source": "run", "type": "error", "message": "stopped after 2 identical failures of E1"}
+{"schema_version": 1, "seq": 10, "ts": "2026-12-01T13:01:36Z", "track": "T1", "source": "run", "type": "done", "message": "agent stopped"}

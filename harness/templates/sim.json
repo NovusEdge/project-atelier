@@ -1,0 +1,11 @@
+{
+ "title": "cart-pole: full state feedback",
+ "gains": {"x": 2.0, "x_dot": 3.0, "theta": 30.0, "theta_dot": 6.0},
+ "force_max": 10.0,
+ "theta0": 0.15,
+ "push": {"at": 3.0, "duration": 0.1, "force": 8.0},
+ "seconds": 10.0,
+ "cart_mass": 1.0,
+ "pole_mass": 0.1,
+ "pole_half_length": 0.5
+}

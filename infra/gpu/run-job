@@ -1,0 +1,303 @@
+#!/usr/bin/env python3
+"""SSH forced command on the GPU box. The VM's key can run these verbs and nothing else:
+
+  run RUN EXP TIMEOUT -- CMD...   a job on every GPU of one node (the single-track path)
+  job TOKEN -- CMD...             a job on the token's number of GPU shares; runs alongside other jobs
+  fetch RUN EXP                   tar of the experiment's out/ directory
+  put RUN NAME                    stdin tar becomes /data/shared/RUN/NAME, a dataset other tracks can read
+  get RUN NAME                    tar of the dataset /data/shared/RUN/NAME (exit 5 if there is none)
+  queue                           the ph jobs Slurm holds, one JSON line each
+
+Slurm places and queues every GPU job (infra/gpu/slurm-setup.sh on one box, Verda's Slurm image on a
+cluster). A share is a quarter GPU, a Slurm shard: 1-3 shares pack onto one GPU, 4 is a whole GPU, and a
+job bigger than a node takes whole nodes (--exclusive), one task per node. run-job blocks in srun while
+the job waits for room, streams its output, and returns its exit code.
+
+Installed at /opt/ph/run-job, with this line in ph's authorized_keys:
+    command="/opt/ph/run-job",no-port-forwarding,no-pty,no-agent-forwarding <key>
+The ph user must be in the docker group.
+
+A job token is `<payload>.<sig>`: payload is base64url JSON {"job", "run", "exp", "shares": int,
+"timeout": int, "exp_at": unix seconds}; sig is base64url HMAC-SHA256 of the payload string under the secret in
+PH_JOB_SECRET_FILE (default /opt/ph/job.secret). The API mints tokens with the same secret.
+"""
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import pathlib
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tarfile
+import time
+
+IMAGE = os.environ.get("PH_IMAGE", "halo:hopper-1.3.0")
+DATA = pathlib.Path(os.environ.get("PH_DATA", "/data"))
+SECRET_FILE = pathlib.Path(os.environ.get("PH_JOB_SECRET_FILE", "/opt/ph/job.secret"))
+GPU_COUNT_FILE = pathlib.Path(os.environ.get("PH_GPU_COUNT_FILE", "/opt/ph/gpu_count"))  # GPUs per node
+NODES_FILE = pathlib.Path(os.environ.get("PH_NODES_FILE", "/opt/ph/nodes"))
+SRUN = os.environ.get("PH_SRUN", "srun")
+DOCKER = os.environ.get("PH_DOCKER", "docker")
+SHARDS_PER_GPU = 4
+PUT_CAP_BYTES = int(os.environ.get("PH_PUT_CAP_BYTES", str(200 * 1024 * 1024)))
+MAX_JOB_TIMEOUT = 3600
+SAFE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+USAGE = "usage: run RUN EXP TIMEOUT -- CMD... | job TOKEN -- CMD... | fetch RUN EXP | put RUN NAME | get RUN NAME | queue"
+QUIET = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+
+
+def _parse(raw: str):
+    try:
+        args = shlex.split(raw)
+    except ValueError:
+        return None
+    if not args:
+        return None
+    verb = args[0]
+    if verb == "queue":
+        return args if len(args) == 1 else None
+    if verb == "job":
+        return args if len(args) >= 4 and args[2] == "--" else None
+    if len(args) < 3 or verb not in ("run", "fetch", "put", "get") or not (SAFE.match(args[1]) and SAFE.match(args[2])):
+        return None
+    if verb == "run" and not (len(args) >= 6 and args[3].isdigit() and args[4] == "--"):
+        return None
+    if verb in ("fetch", "put", "get") and len(args) != 3:
+        return None
+    return args
+
+
+def _b64d(s: str) -> bytes:
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+def _read_int(env: str, path: pathlib.Path, default: int | None) -> int | None:
+    v = os.environ.get(env)
+    if v and v.isdigit():
+        return int(v)
+    try:
+        return int(path.read_text().strip())
+    except (OSError, ValueError):
+        return default
+
+
+def _gpu_count() -> int | None:
+    return _read_int("PH_GPU_COUNT", GPU_COUNT_FILE, None)
+
+
+def _nodes() -> int:
+    return _read_int("PH_NODES", NODES_FILE, 1) or 1
+
+
+def placement(shares: int) -> list[str] | None:
+    """srun options for a job of `shares` quarter-GPUs, or None if the pool cannot hold it."""
+    per_node = (_gpu_count() or 0) * SHARDS_PER_GPU
+    if not isinstance(shares, int) or isinstance(shares, bool) or shares < 1 or per_node == 0:
+        return None
+    if shares <= per_node:
+        return [f"--gres=shard:{shares}", "--nodes=1", "--ntasks=1"]
+    nodes, rest = divmod(shares, per_node)
+    if rest or nodes > _nodes():
+        return None  # bigger than a node: whole nodes only
+    return [f"--nodes={nodes}", "--ntasks-per-node=1", "--exclusive"]
+
+
+def verify_token(token: str, now: float | None = None) -> dict | None:
+    """The token's claims if its signature, expiry and fields are valid, else None."""
+    try:
+        payload_b64, sig_b64 = token.split(".")
+        secret = SECRET_FILE.read_bytes().strip()
+    except (ValueError, OSError):
+        return None
+    if not secret:
+        return None
+    want = hmac.new(secret, payload_b64.encode(), hashlib.sha256).digest()
+    try:
+        if not hmac.compare_digest(want, _b64d(sig_b64)):
+            return None
+        claims = json.loads(_b64d(payload_b64))
+    except (ValueError, json.JSONDecodeError):
+        return None
+    try:
+        ids_ok = all(isinstance(claims[k], str) and SAFE.match(claims[k]) for k in ("job", "run", "exp"))
+        shares, timeout, exp_at = claims["shares"], claims["timeout"], claims["exp_at"]
+    except (KeyError, TypeError):
+        return None
+    if not ids_ok or placement(shares) is None:
+        return None
+    if not (isinstance(timeout, int) and 0 < timeout <= MAX_JOB_TIMEOUT and isinstance(exp_at, (int, float))):
+        return None
+    if (time.time() if now is None else now) > exp_at:
+        return None
+    return claims
+
+
+def _srun(name: str, shares: int, timeout: int, spec: dict) -> int:
+    """Queue the job in Slurm and run `--step` under it: blocks while it waits, streams its output."""
+    minutes = timeout // 60 + 3  # Slurm's limit is a backstop; the step's own timeout fires first
+    return subprocess.call([
+        SRUN, f"--job-name={name}", f"--time={minutes}", "--quiet", "--kill-on-bad-exit=1", *placement(shares),
+        sys.executable, os.path.abspath(__file__), "--step", json.dumps(spec),
+    ], stdout=sys.stdout, stderr=subprocess.STDOUT)
+
+
+def step(spec: dict) -> int:
+    """Runs inside the Slurm allocation, once per node: the job's container on the allocated GPUs."""
+    name = spec["name"] + ("-" + os.environ["SLURM_NODEID"] if int(os.environ.get("SLURM_NNODES", "1")) > 1 else "")
+    nnodes = int(os.environ.get("SLURM_NNODES", "1"))
+    gpus = '"device=' + os.environ["CUDA_VISIBLE_DEVICES"] + '"' if "CUDA_VISIBLE_DEVICES" in os.environ and nnodes == 1 else "all"
+    env = list(spec["env"])
+    if nnodes > 1:  # torchrun --nnodes $PH_NNODES --node_rank $PH_NODE_RANK --master_addr $PH_MASTER_ADDR
+        first = subprocess.run(["scontrol", "show", "hostnames", os.environ["SLURM_JOB_NODELIST"]],
+                               capture_output=True, text=True).stdout.split()[0]
+        env += ["-e", f"PH_NNODES={nnodes}", "-e", f"PH_NODE_RANK={os.environ['SLURM_NODEID']}",
+                "-e", f"PH_MASTER_ADDR={first}", "--network", "host"]
+
+    def stop(*_):
+        raise SystemExit(143)
+
+    signal.signal(signal.SIGTERM, stop)  # scancel or the time limit: remove the container, not just the client
+    start = time.monotonic()
+    code = 1
+    try:
+        code = subprocess.call([
+            "timeout", "-k", "30", str(spec["timeout"]),
+            DOCKER, "run", "--rm", "--init", "--name", name, "--gpus", gpus, "--shm-size=16g",
+            "-e", "HF_HOME=/data/hf", "-e", "HF_DATASETS_CACHE=/data/hf/datasets", "-e", "TMPDIR=/data/tmp",
+            "-e", f"PH_EXP_DIR={spec['workdir']}", *env, *spec["mounts"], "-w", spec["workdir"], IMAGE,
+            "bash", "-lc", shlex.join(spec["cmd"]),
+        ])
+        if code == 137 and time.monotonic() - start >= spec["timeout"]:
+            code = 124  # killed by timeout -k, not by the job: report it as the timeout it was
+    finally:
+        subprocess.call([DOCKER, "rm", "-f", name], **QUIET)
+    return code
+
+
+def _unpack(d: pathlib.Path) -> None:
+    d.mkdir(parents=True, exist_ok=True)
+    subprocess.check_call(["tar", "-C", str(d), "-xf", "-"], stdin=sys.stdin)
+
+
+def _run(args) -> int:
+    run_id, exp_id, timeout, cmd = args[1], args[2], int(args[3]), args[5:]
+    d = DATA / "exp" / run_id / exp_id
+    _unpack(d)
+    # The single-track path: every GPU of one node, queued behind (and blocking) share jobs.
+    # The H100 test ran Halo from /workspace with absolute paths; PH_EXP_DIR lets a command
+    # fall back to that form if a relative config path fails from the experiment dir.
+    spec = {"name": f"ph-{run_id}-{exp_id}", "timeout": timeout, "workdir": str(d), "cmd": cmd,
+            "mounts": ["-v", "/data:/data"], "env": []}
+    return _srun(spec["name"], (_gpu_count() or 1) * SHARDS_PER_GPU, timeout, spec)
+
+
+def _job(args) -> int:
+    claims = verify_token(args[1])
+    if claims is None:
+        print("job token refused", file=sys.stderr)
+        return 3
+    run_id, exp_id, job_id, shares = claims["run"], claims["exp"], claims["job"], claims["shares"]
+    # Single use. A replay would also share the first job's container name, and its cleanup's
+    # `docker rm -f` would kill the first job.
+    used = DATA / ".used-tokens"
+    used.mkdir(parents=True, exist_ok=True)
+    try:
+        (used / f"{run_id}-{exp_id}-{job_id}").open("x").close()
+    except FileExistsError:
+        print("job token already used", file=sys.stderr)
+        return 3
+    d = DATA / "exp" / run_id / exp_id
+    _unpack(d)
+    shared = DATA / "shared" / run_id
+    shared.mkdir(parents=True, exist_ok=True)
+    (DATA / "cache").mkdir(parents=True, exist_ok=True)
+    # Only this job's directory is writable, besides the model cache and tmp. Shared data and the
+    # corpus cache are read-only, so one job cannot change another track's inputs.
+    mounts = [
+        "-v", f"{d}:{d}",
+        "-v", f"{DATA / 'hf'}:/data/hf",
+        "-v", f"{DATA / 'tmp'}:/data/tmp",
+        "-v", f"{DATA / 'cache'}:/data/cache:ro",
+        "-v", f"{shared}:/data/shared/{run_id}:ro",
+    ]
+    mem = min(shares, SHARDS_PER_GPU) / SHARDS_PER_GPU  # 1-3 shares share a GPU; 4+ own their GPUs
+    env = ["-e", f"PH_MEM_FRACTION={mem}", "-e", f"PH_SHARES={shares}", "-e", f"PH_JOB_ID={job_id}",
+           "-e", f"PH_RUN_ID={run_id}", "-e", f"PH_SHARED=/data/shared/{run_id}"]
+    spec = {"name": f"ph-{run_id}-{exp_id}-{job_id}", "timeout": claims["timeout"], "workdir": str(d),
+            "cmd": args[3:], "mounts": mounts, "env": env}
+    return _srun(spec["name"], shares, claims["timeout"], spec)
+
+
+def _queue() -> int:
+    out = subprocess.run(["squeue", "-h", "-o", "%i|%j|%T|%b|%D|%M|%R"], capture_output=True, text=True)
+    for line in out.stdout.splitlines():
+        jid, name, state, gres, nodes, elapsed, where = line.split("|", 6)
+        if name.startswith("ph-"):
+            print(json.dumps({"slurm_id": jid, "name": name, "state": state.lower(), "gres": gres,
+                              "nodes": int(nodes), "elapsed": elapsed, "where": where}))
+    return out.returncode
+
+
+class _Capped:
+    """A stdin reader that fails once more than `cap` bytes have been read."""
+
+    def __init__(self, raw, cap: int):
+        self.raw, self.cap, self.n = raw, cap, 0
+
+    def read(self, size: int = -1) -> bytes:
+        chunk = self.raw.read(size)
+        self.n += len(chunk)
+        if self.n > self.cap:
+            raise OverflowError("put exceeds the size cap")
+        return chunk
+
+
+def _put(args) -> int:
+    run_id, name = args[1], args[2]
+    final = DATA / "shared" / run_id / name
+    if final.exists():
+        print(f"{run_id}/{name} already exists; datasets are immutable", file=sys.stderr)
+        return 4
+    tmp = DATA / "shared" / run_id / f".{name}.{os.getpid()}"
+    tmp.mkdir(parents=True)
+    try:
+        with tarfile.open(fileobj=_Capped(sys.stdin.buffer, PUT_CAP_BYTES), mode="r|*") as tar:
+            tar.extractall(tmp, filter="data")  # refuses absolute paths, .. escapes, links out and devices
+        tmp.rename(final)
+    except (OverflowError, tarfile.TarError, OSError) as e:
+        shutil.rmtree(tmp, ignore_errors=True)
+        print(f"put refused: {e}", file=sys.stderr)
+        return 4
+    return 0
+
+
+def main() -> int:
+    if len(sys.argv) == 3 and sys.argv[1] == "--step":  # srun runs this inside the allocation
+        return step(json.loads(sys.argv[2]))
+    args = _parse(os.environ.get("SSH_ORIGINAL_COMMAND", ""))
+    if args is None:
+        print(USAGE, file=sys.stderr)
+        return 2
+    if args[0] == "fetch":
+        out = DATA / "exp" / args[1] / args[2] / "out"
+        out.mkdir(parents=True, exist_ok=True)
+        return subprocess.call(["tar", "-C", str(out), "-cf", "-", "."])
+    if args[0] == "get":
+        d = DATA / "shared" / args[1] / args[2]
+        if not d.is_dir():
+            print(f"no dataset {args[1]}/{args[2]}", file=sys.stderr)
+            return 5
+        return subprocess.call(["tar", "-C", str(d), "-cf", "-", "."])
+    if args[0] == "queue":
+        return _queue()
+    return {"run": _run, "job": _job, "put": _put}[args[0]](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

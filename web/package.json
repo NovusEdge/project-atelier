@@ -1,0 +1,41 @@
+{
+  "name": "atelier-web",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "packageManager": "pnpm@12.9.1",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "vitest run",
+    "types": "json2ts -i ../bundle/schema/bundle.v1.schema.json --no-additionalProperties --bannerComment \"/* Generated from bundle/schema by pnpm types. Do not edit. */\" > src/bundle/schema.gen.ts && json2ts -i ../bundle/schema/event.v1.schema.json --no-additionalProperties --bannerComment \"\" >> src/bundle/schema.gen.ts",
+    "check": "biome check . && vitest run && vite build && tsc -b && node scripts/check-dist.mjs",
+    "fix": "biome check --write ."
+  },
+  "dependencies": {
+    "@fontsource-variable/funnel-display": "^5.3.0",
+    "@fontsource-variable/funnel-sans": "^5.3.0",
+    "@fontsource/instrument-serif": "^5.3.0",
+    "@tanstack/react-query": "^5.108.4",
+    "@tanstack/react-router": "^1.170.46",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/router-plugin": "^1.170.0",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "agentation": "^3.1.2",
+    "json-schema-to-typescript": "^16.0.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

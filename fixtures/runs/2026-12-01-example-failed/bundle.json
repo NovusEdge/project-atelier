@@ -1,0 +1,140 @@
+{
+ "schema_version": 1,
+ "id": "2026-12-01-example-failed",
+ "origin": "example",
+ "kind": "explore",
+ "project": {
+  "name": "Examples"
+ },
+ "question": "Example: does label smoothing help when the training set is tiny?",
+ "status": "failed",
+ "created_at": "2026-12-01T13:00:00Z",
+ "started_at": "2026-12-01T13:01:00Z",
+ "ended_at": "2026-12-01T13:01:37Z",
+ "failure": {
+  "stage": "run",
+  "service": "harness",
+  "message": "stopped after 2 identical failures of E1"
+ },
+ "models": {
+  "lead": "example-lead-model",
+  "agents": []
+ },
+ "harness_version": "atelier@example",
+ "sources": [],
+ "plan": {
+  "version": 1,
+  "approved_at": "2026-12-01T13:01:00Z",
+  "rules_sha256": null,
+  "intent": "Find whether label smoothing lowers validation loss on 500 training examples.",
+  "hypotheses": [
+   {
+    "id": "H1",
+    "text": "Label smoothing of 0.1 lowers validation loss."
+   },
+   {
+    "id": "H2",
+    "text": "The gain grows with more smoothing."
+   }
+  ],
+  "experiments": [
+   {
+    "id": "E1",
+    "hypothesis_id": "H1",
+    "title": "Smoothing 0.1 against none",
+    "measures": "val_loss",
+    "est_gpu_minutes": 2
+   },
+   {
+    "id": "E2",
+    "hypothesis_id": "H2",
+    "title": "Smoothing 0.2 against 0.1",
+    "measures": "val_loss",
+    "est_gpu_minutes": 2
+   }
+  ],
+  "pass_rules": [],
+  "compute": {
+   "vms": [],
+   "gpu_shares": 1
+  },
+  "limits": {
+   "gpu_budget_seconds": 600,
+   "cpu_job_seconds": 600,
+   "jobs_per_experiment": 4,
+   "identical_failures": 2,
+   "agent_turns": 60,
+   "wall_clock_seconds": 1500,
+   "no_progress_seconds": 480
+  }
+ },
+ "tracks": [
+  {
+   "id": "T1",
+   "title": "Single agent",
+   "status": "failed",
+   "workspace": null,
+   "agent": {
+    "harness": "example-harness",
+    "model": null
+   }
+  }
+ ],
+ "experiments": [
+  {
+   "id": "E1",
+   "track_id": "T1",
+   "gpu_seconds": 24.3,
+   "status": "failed"
+  }
+ ],
+ "jobs": [
+  {
+   "id": "J1",
+   "experiment_id": "E1",
+   "track_id": "T1",
+   "kind": "gpu",
+   "command": "python train.py --smoothing 0.1 --batch 4096",
+   "inputs": [],
+   "outputs": [],
+   "exit_code": 1,
+   "gpu_seconds": 12.4,
+   "started_at": "2026-12-01T13:01:04Z",
+   "ended_at": "2026-12-01T13:01:17Z",
+   "log_tail": [
+    "RuntimeError: CUDA out of memory"
+   ]
+  },
+  {
+   "id": "J2",
+   "experiment_id": "E1",
+   "track_id": "T1",
+   "kind": "gpu",
+   "command": "python train.py --smoothing 0.1 --batch 4096",
+   "inputs": [],
+   "outputs": [],
+   "exit_code": 1,
+   "gpu_seconds": 11.9,
+   "started_at": "2026-12-01T13:01:22Z",
+   "ended_at": "2026-12-01T13:01:34Z",
+   "log_tail": [
+    "RuntimeError: CUDA out of memory"
+   ]
+  }
+ ],
+ "metrics": [],
+ "verdicts": [],
+ "report_md": "",
+ "next_directions": [],
+ "board": [],
+ "decisions": [],
+ "samples": [],
+ "usage": {
+  "gpu_seconds": 24.3,
+  "web_calls": 0,
+  "tokens_in": null,
+  "tokens_out": null,
+  "wall_seconds": 37.0
+ },
+ "media": []
+}

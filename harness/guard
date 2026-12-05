@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Claude Code PreToolUse hook: keeps the run's agent on ph's paths.
+
+The agent runs with permissions skipped, so ph is the path BRIEF tells it to use, not a wall.
+This hook refuses the bypasses that would leave numbers or data without provenance: ssh to the
+GPU box around ph gpu, the web route around ph web, and writes to ph's records or the approved
+plan. Exit 2 blocks the tool call and shows the agent the reason. It matches command text, so a
+determined agent could still get past it; ph finish and ph metric's sha256 checks stay the
+backstop. A hook that cannot read its input lets the call through rather than end the run.
+"""
+
+import json
+import re
+import subprocess
+import sys
+
+RECORDS = ("jobs.jsonl", "events.jsonl", ".job_seq", ".web_seq")
+PLAN = ("plan.json", "sources.json")
+FILE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
+
+SSH = re.compile(r"(^|[\s;&|(`])(ssh|scp|sftp|rsync)\s|PH_GPU_KEY|\.ssh/gpu")
+WEB = re.compile(r"PH_RUN_TOKEN|/api/runs/")
+
+
+def _writes(command: str, name: str) -> bool:
+    n = re.escape(name)
+    return any(
+        re.search(p, command)
+        for p in (
+            rf">>?\s*['\"]?[^\s'\";|&]*{n}",  # redirect into it
+            rf"\btee\b[^|;&]*{n}",
+            rf"\b(sed\s+-i|rm|mv|truncate|dd|ln)\b[^|;&]*{n}",
+            rf"open\([^)]*{n}[^)]*,\s*['\"][wa+]",  # Python opening it to write
+        )
+    )
+
+
+def verdict(tool: str, tool_input: dict) -> str | None:
+    """The reason to refuse this call, or None to let it run."""
+    if tool in FILE_TOOLS:
+        name = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
+        name = name.rsplit("/", 1)[-1]
+        if name in RECORDS:
+            return f"{name} is written only by ph; it is the run's record of what ran."
+        if name in PLAN:
+            return f"{name} is the approved plan; use ph propose for one unplanned experiment."
+        return None
+    if tool != "Bash":
+        return None
+    command = str(tool_input.get("command", ""))
+    if SSH.search(command):
+        return "Reach the GPU box only through ph gpu, which logs the job and enforces the budget."
+    if WEB.search(command):
+        return "Use ph web search or ph web fetch; they record each call as a job."
+    for name in RECORDS:
+        if _writes(command, name):
+            return f"{name} is written only by ph; it is the run's record of what ran."
+    for name in PLAN:
+        if _writes(command, name):
+            return f"{name} is the approved plan; use ph propose for one unplanned experiment."
+    return None
+
+
+def main() -> int:
+    try:
+        event = json.load(sys.stdin)
+        reason = verdict(event.get("tool_name", ""), event.get("tool_input") or {})
+    except (ValueError, AttributeError):
+        return 0
+    if reason is None:
+        return 0
+    try:  # shows the refusal in the run's live log
+        subprocess.run(["ph", "note", f"guard refused a tool call: {reason}"], timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    print(reason, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
