@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { RunStatus } from "../bundle/types";
 import { routeTree } from "../routeTree.gen";
 import { FIXTURE_IDS, fixtureEnding } from "../testing/fixtures";
 
@@ -38,6 +39,47 @@ async function visit(path: string): Promise<string> {
   );
 }
 
+const KEY = "did:plc:abc123/bafkreihdizbsainqif4vddmwctzvmdgnoe2uutxbaho4xcj5nfm2tvrqdq";
+
+function networkStatus(over: Partial<RunStatus> = {}): RunStatus {
+  return {
+    uri: "at://did:plc:abc123/dev.khimani.atelier.run/bafkreihdizbsainqif4vddmwctzvmdgnoe2uutxbaho4xcj5nfm2tvrqdq",
+    cid: "bafyreidkjtvnkamj2t3fyt5j7jbvsufjmh5vc4ljsiyxyo75yfay27vhja",
+    key: KEY,
+    state: "accepted",
+    reason: null,
+    attestation: "attested",
+    attestation_uri:
+      "at://did:plc:node/dev.khimani.atelier.attestation/bafkreihdizbsainqif4vddmwctzvmdgnoe2uutxbaho4xcj5nfm2tvrqdq",
+    publisher: "did:plc:abc123",
+    node: "did:plc:node",
+    license: "CC-BY-4.0",
+    fork_of: null,
+    reproduces: null,
+    forks: [],
+    reproductions: [],
+    ...over,
+  };
+}
+
+/** Answers like the registry for one published run whose files are a fixture's. Returns every URL fetched. */
+function servePublished(status: RunStatus): string[] {
+  const fetched: string[] = [];
+  const fixtureId = fixtureEnding("-example-web-only").bundle.id;
+  vi.stubGlobal("fetch", async (url: string) => {
+    fetched.push(url);
+    if (url === `/api/runs/${KEY}`) return Response.json(status);
+    const prefix = `/runs/${KEY}/`;
+    if (!url.startsWith(prefix)) return APP_HTML.clone();
+    const body = readFileSync(
+      new URL(`./runs/${fixtureId}/${url.slice(prefix.length)}`, FIXTURES),
+      "utf8",
+    );
+    return new Response(body, { headers: { "content-type": "application/json" } });
+  });
+  return fetched;
+}
+
 afterEach(() => vi.unstubAllGlobals());
 
 describe("the record page", () => {
@@ -45,6 +87,20 @@ describe("the record page", () => {
     serve();
     const html = await visit("/");
     for (const id of FIXTURE_IDS) expect(html).toContain(`href="/run/${id}"`);
+  });
+
+  it("links a published run by its key", async () => {
+    const index = JSON.parse(readFileSync(new URL("./runs/index.json", FIXTURES), "utf8"));
+    const row = { ...index.runs[0], key: KEY };
+    vi.stubGlobal("fetch", async () => Response.json({ schema_version: 1, runs: [row] }));
+    expect(await visit("/")).toContain(`href="/run/${KEY.replaceAll(":", "%3A")}"`);
+  });
+
+  it("links a row written before rows had a key by its id", async () => {
+    const index = JSON.parse(readFileSync(new URL("./runs/index.json", FIXTURES), "utf8"));
+    const { key: _key, ...older } = index.runs[0];
+    vi.stubGlobal("fetch", async () => Response.json({ schema_version: 1, runs: [older] }));
+    expect(await visit("/")).toContain(`href="/run/${older.id}"`);
   });
 
   it("marks the one run that has a video", async () => {
@@ -97,5 +153,43 @@ describe("the run page", () => {
     vi.stubGlobal("fetch", fetched);
     expect(await visit("/run/Not_A_Run")).toContain("Nothing at this address");
     expect(fetched).not.toHaveBeenCalled();
+  });
+});
+
+describe("a published run", () => {
+  it("shows who published it and that its node attested it", async () => {
+    servePublished(networkStatus());
+    const html = await visit(`/run/${KEY}`);
+    expect(html).toContain('data-section="network"');
+    expect(html).toContain("Attested by the node that ran it");
+    expect(html).toContain("Published by did:plc:abc123");
+    expect(html).toContain('data-section="report"');
+  });
+
+  it("says when a run still awaits its attestation", async () => {
+    servePublished(networkStatus({ attestation: "awaiting", attestation_uri: null }));
+    expect(await visit(`/run/${KEY}`)).toContain("Awaiting attestation from the node that ran it");
+  });
+
+  it("links a fork to the run it came from", async () => {
+    servePublished(networkStatus({ fork_of: "did:plc:bob/bafkreix" }));
+    expect(await visit(`/run/${KEY}`)).toContain('href="/run/did%3Aplc%3Abob/bafkreix"');
+  });
+
+  it("shows why a run was refused and fetches none of its files", async () => {
+    const fetched = servePublished(
+      networkStatus({ state: "refused", reason: "the bundle has no licence", attestation: null }),
+    );
+    const html = await visit(`/run/${KEY}`);
+    expect(html).toContain("the bundle has no licence");
+    expect(fetched.filter((url) => url.startsWith("/runs/"))).toEqual([]);
+  });
+
+  it("marks a withdrawn run and stops naming a deleted publisher", async () => {
+    servePublished(networkStatus({ state: "withdrawn", publisher: null }));
+    const html = await visit(`/run/${KEY}`);
+    expect(html).toContain("Withdrawn by its publisher");
+    expect(html).toContain("an account that no longer exists");
+    expect(html).not.toContain("Published by did:plc:abc123");
   });
 });

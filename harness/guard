@@ -1,35 +1,56 @@
 #!/usr/bin/env python3
-"""Claude Code PreToolUse hook: keeps the run's agent on ph's paths.
+"""Claude Code PreToolUse hook: keeps the run's agent on atelier's paths.
 
-The agent runs with permissions skipped, so ph is the path BRIEF tells it to use, not a wall.
+The agent runs with permissions skipped, so atelier is the path BRIEF tells it to use, not a wall.
 This hook refuses the bypasses that would leave numbers or data without provenance: ssh to the
-GPU box around ph gpu, the web route around ph web, and writes to ph's records or the approved
+GPU box around atelier gpu, the web route around atelier web, and writes to atelier's records or the approved
 plan. Exit 2 blocks the tool call and shows the agent the reason. It matches command text, so a
-determined agent could still get past it; ph finish and ph metric's sha256 checks stay the
+determined agent could still get past it; atelier finish and atelier metric's sha256 checks stay the
 backstop. A hook that cannot read its input lets the call through rather than end the run.
 """
 
+from __future__ import annotations
+
 import json
+import posixpath
 import re
 import subprocess
 import sys
 
-RECORDS = ("jobs.jsonl", "events.jsonl", ".job_seq", ".web_seq")
+RECORDS = ("jobs.jsonl", "events.jsonl", "reads.jsonl", ".job_seq", ".web_seq")
+# What atelier read saved. The API holds its own record of every section it served, so an
+# edit here only makes atelier finish and the API disagree.
+READ = "read/S"
+READ_PATH = re.compile(r"(^|/)read/S[0-9]")
+READ_REASON = "The sections under read/ are written only by atelier read; read a section again to restore it."
 PLAN = ("plan.json", "sources.json")
 FILE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 
-SSH = re.compile(r"(^|[\s;&|(`])(ssh|scp|sftp|rsync)\s|PH_GPU_KEY|\.ssh/gpu")
+SSH = re.compile(r"(^|[\s;&|(`])(ssh|scp|sftp|rsync)\s|PH_GPU_KEY|\.ssh/gpu|gpu-key")
 WEB = re.compile(r"PH_RUN_TOKEN|/api/runs/")
+COMMAND_POSITION = (
+    r"(?:^|[;&|(`{'\"\n]|\b(?:then|do|else|sudo|env|nohup|xargs|time|nice|exec|command|timeout\s+\S+)\s)\s*"
+)
 
 
 def _writes(command: str, name: str) -> bool:
     n = re.escape(name)
+    # A verb counts at a command position, not inside an argument such as ls -ln or grep 'ln('.
+    # The quotes cover bash -c '...'; the words are the prefixes that run what follows them.
+    at = COMMAND_POSITION
+    # The destination is cp's last argument, so copying a protected file somewhere else is fine;
+    # a trailing redirect such as 2>&1 is not an argument.
+    cp_to = rf"{at}cp\s[^|;&]*\s\S*{n}\S*(?:\s+\d*[<>]\S*)*\s*(?:$|[;&|)}}`'\"\n])"
+    # A record copied into the workspace root keeps its name, so the destination need not name it.
+    cp_into_root = rf"{at}cp\s(?:[^|;&]*\s)?(?:\S*/)?{n}\s+(?:/work/?|\./?)(?:\s+\d*[<>]\S*)*\s*(?:$|[;&|)}}`'\"\n])"
     return any(
         re.search(p, command)
         for p in (
             rf">>?\s*['\"]?[^\s'\";|&]*{n}",  # redirect into it
             rf"\btee\b[^|;&]*{n}",
-            rf"\b(sed\s+-i|rm|mv|truncate|dd|ln)\b[^|;&]*{n}",
+            rf"{at}(?:sed\s+-i|rm|mv|truncate|dd|ln)\s[^|;&]*{n}",  # mv matches anywhere: moving a record away removes it
+            cp_to,
+            cp_into_root,
             rf"open\([^)]*{n}[^)]*,\s*['\"][wa+]",  # Python opening it to write
         )
     )
@@ -39,25 +60,30 @@ def verdict(tool: str, tool_input: dict) -> str | None:
     """The reason to refuse this call, or None to let it run."""
     if tool in FILE_TOOLS:
         name = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
+        name = posixpath.normpath(name)
+        if READ_PATH.search(name):
+            return READ_REASON
         name = name.rsplit("/", 1)[-1]
         if name in RECORDS:
-            return f"{name} is written only by ph; it is the run's record of what ran."
+            return f"{name} is written only by atelier; it is the run's record of what ran."
         if name in PLAN:
-            return f"{name} is the approved plan; use ph propose for one unplanned experiment."
+            return f"{name} is the approved plan; use atelier deviate for one unplanned experiment."
         return None
     if tool != "Bash":
         return None
     command = str(tool_input.get("command", ""))
     if SSH.search(command):
-        return "Reach the GPU box only through ph gpu, which logs the job and enforces the budget."
+        return "Reach the GPU box only through atelier gpu, which logs the job and enforces the budget."
     if WEB.search(command):
-        return "Use ph web search or ph web fetch; they record each call as a job."
+        return "Use atelier web search, atelier web fetch or atelier read; they record each call."
     for name in RECORDS:
         if _writes(command, name):
-            return f"{name} is written only by ph; it is the run's record of what ran."
+            return f"{name} is written only by atelier; it is the run's record of what ran."
     for name in PLAN:
         if _writes(command, name):
-            return f"{name} is the approved plan; use ph propose for one unplanned experiment."
+            return f"{name} is the approved plan; use atelier deviate for one unplanned experiment."
+    if _writes(command, READ):
+        return READ_REASON
     return None
 
 
@@ -70,7 +96,7 @@ def main() -> int:
     if reason is None:
         return 0
     try:  # shows the refusal in the run's live log
-        subprocess.run(["ph", "note", f"guard refused a tool call: {reason}"], timeout=5)
+        subprocess.run(["atelier", "note", f"guard refused a tool call: {reason}"], timeout=5)
     except (OSError, subprocess.SubprocessError):
         pass
     print(reason, file=sys.stderr)

@@ -1,8 +1,9 @@
 import { citable } from "../bundle/cites";
 import type { Timeline, View } from "../bundle/timeline";
-import type { Bundle } from "../bundle/types";
+import type { Bundle, RunStatus } from "../bundle/types";
 import { FindingsSection, UsageSection } from "./findings";
-import { when } from "./format";
+import { num, when } from "./format";
+import { NetworkSection } from "./network";
 import { PlanSection, SourcesSection } from "./plan";
 import {
   ExperimentsSection,
@@ -21,14 +22,21 @@ const ORIGIN = {
   example: "an example run",
 } as const;
 
-type Props = { bundle: Bundle; tl: Timeline; view: View; replay: Replay };
+type Props = {
+  runKey: string;
+  bundle: Bundle;
+  tl: Timeline;
+  view: View;
+  replay: Replay;
+  network: RunStatus | null;
+};
 
 /**
  * One run, at the moment the replay clock is on. Every block carries data-section, the name the
  * owner points at when annotating the page. The order and the layout are settled in those rounds.
  */
-export function RunPage({ bundle, tl, view, replay }: Props) {
-  const known = citable(bundle);
+export function RunPage({ runKey, bundle, tl, view, replay, network }: Props) {
+  const known = citable(bundle, num);
   return (
     <article className="band">
       <div className="inner grid grid-cols-1 gap-14 pb-24 pt-28">
@@ -46,17 +54,24 @@ export function RunPage({ bundle, tl, view, replay }: Props) {
             </p>
           )}
         </header>
+        {network && <NetworkSection status={network} />}
 
         <ReplayBar tl={tl} view={view} replay={replay} />
-        <PlanSection bundle={bundle} />
-        <SourcesSection bundle={bundle} />
+        <PlanSection plan={bundle.plan} kind={bundle.kind} />
+        <SourcesSection sources={bundle.sources} empty="This run read no sources." />
         <TracksSection bundle={bundle} view={view} />
         <ExperimentsSection view={view} />
         <JobsSection view={view} />
-        <MediaSection bundle={bundle} view={view} />
+        <MediaSection runKey={runKey} view={view} />
         <LogSection tl={tl} view={view} />
         {view.atEnd ? (
-          <FindingsSection bundle={bundle} known={known} />
+          <FindingsSection
+            hypotheses={bundle.plan.hypotheses}
+            verdicts={bundle.verdicts}
+            report={bundle.report_md}
+            nextDirections={bundle.next_directions}
+            known={known}
+          />
         ) : (
           <p data-section="findings" className="confirm max-w-[72ch]">
             The verdicts and the report appear when the replay reaches the end of the run.

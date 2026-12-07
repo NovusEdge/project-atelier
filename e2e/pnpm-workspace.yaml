@@ -1,0 +1,21 @@
+# The reference PDS keeps accounts in SQLite through better-sqlite3, which builds a native module.
+allowBuilds:
+  better-sqlite3: true
+  # pnpm 12 fails the install on a build script it was not told about; the PDS needs neither build.
+  protobufjs: false
+  sharp: false
+minimumReleaseAgeExclude:
+  - '@atproto-labs/xrpc-utils@0.1.42'
+  - '@atproto/api@0.33.1'
+  - '@atproto/bsky@0.5.32'
+  - '@atproto/bsync@0.1.17'
+  - '@atproto/dev-env@0.8.3'
+  - '@atproto/oauth-provider-api@0.12.4'
+  - '@atproto/oauth-provider-ui@0.11.5'
+  - '@atproto/oauth-provider@0.29.0'
+  - '@atproto/oauth-resolver@0.0.7'
+  - '@atproto/oauth-types@0.9.0'
+  - '@atproto/ozone@0.16.13'
+  - '@atproto/pds@0.6.4'
+  - '@atproto/sync@0.4.36'
+  - '@atproto/xrpc-server@0.13.21'

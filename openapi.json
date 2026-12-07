@@ -5,47 +5,28 @@
   "version": "0.1.0"
  },
  "paths": {
-  "/api/projects": {
+  "/api/runs/{run_id}": {
    "get": {
-    "summary": "List Projects",
-    "operationId": "list_projects",
+    "summary": "Get Run",
+    "operationId": "get_run",
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "description": "Successful Response",
       "content": {
        "application/json": {
         "schema": {
-         "items": {
-          "$ref": "#/components/schemas/ProjectSummary"
-         },
-         "type": "array",
-         "title": "Response List Projects"
-        }
-       }
-      }
-     }
-    }
-   },
-   "post": {
-    "summary": "Create Project",
-    "operationId": "create_project",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/NewProject"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "201": {
-      "description": "Successful Response",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/Project"
+         "$ref": "#/components/schemas/RunDetail"
         }
        }
       }
@@ -63,19 +44,19 @@
     }
    }
   },
-  "/api/projects/{project_id}/media/{experiment_id}/{name}": {
+  "/api/runs/{run_id}/media/{experiment_id}/{name}": {
    "get": {
     "summary": "Get Media",
     "description": "A video the run rendered. Answers byte ranges, which browsers use to seek in <video>.",
     "operationId": "get_media",
     "parameters": [
      {
-      "name": "project_id",
+      "name": "run_id",
       "in": "path",
       "required": true,
       "schema": {
        "type": "string",
-       "title": "Project Id"
+       "title": "Run Id"
       }
      },
      {
@@ -139,96 +120,18 @@
     }
    }
   },
-  "/api/projects/{project_id}": {
-   "get": {
-    "summary": "Get Project",
-    "operationId": "get_project",
-    "parameters": [
-     {
-      "name": "project_id",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string",
-       "title": "Project Id"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "description": "Successful Response",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/Project"
-        }
-       }
-      }
-     },
-     "422": {
-      "description": "Validation Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      }
-     }
-    }
-   }
-  },
-  "/api/projects/{project_id}/approve": {
-   "post": {
-    "summary": "Approve Project",
-    "operationId": "approve_project",
-    "parameters": [
-     {
-      "name": "project_id",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string",
-       "title": "Project Id"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "description": "Successful Response",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/Project"
-        }
-       }
-      }
-     },
-     "422": {
-      "description": "Validation Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      }
-     }
-    }
-   }
-  },
-  "/api/projects/{project_id}/events": {
+  "/api/runs/{run_id}/events": {
    "get": {
     "summary": "List Events",
     "operationId": "list_events",
     "parameters": [
      {
-      "name": "project_id",
+      "name": "run_id",
       "in": "path",
       "required": true,
       "schema": {
        "type": "string",
-       "title": "Project Id"
+       "title": "Run Id"
       }
      },
      {
@@ -270,19 +173,18 @@
     }
    }
   },
-  "/api/projects/{project_id}/graph": {
+  "/api/runs/{run_id}/desktop": {
    "get": {
-    "summary": "Get Graph",
-    "description": "The project as a graph: sources, hypotheses, the sandbox, experiments, GPU jobs and saved\nmodels, with a recorded-data summary for every training run and every sandbox.",
-    "operationId": "get_graph",
+    "summary": "Get Desktop",
+    "operationId": "get_desktop",
     "parameters": [
      {
-      "name": "project_id",
+      "name": "run_id",
       "in": "path",
       "required": true,
       "schema": {
        "type": "string",
-       "title": "Project Id"
+       "title": "Run Id"
       }
      }
     ],
@@ -292,7 +194,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/Graph"
+         "$ref": "#/components/schemas/DesktopOut"
         }
        }
       }
@@ -310,10 +212,211 @@
     }
    }
   },
-  "/api/projects/{project_id}/desktop": {
+  "/api/runs/{run_id}/test": {
+   "post": {
+    "summary": "Start Test",
+    "description": "A test plan in the run's session, drafted from what this explore run measured. It waits\nfor approval like any plan.",
+    "operationId": "start_test",
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     }
+    ],
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SessionOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/runs/{run_id}/requests/{request_id}": {
+   "post": {
+    "summary": "Answer Request",
+    "description": "The owner's answer to something the lead asked for beyond the approved plan or the run's\nlimits.",
+    "operationId": "answer_request",
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     },
+     {
+      "name": "request_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "title": "Request Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RequestAnswer"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RunDetail"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/models": {
    "get": {
-    "summary": "Get Desktop",
-    "operationId": "get_desktop",
+    "summary": "List Models",
+    "operationId": "list_models",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/ModelChoice"
+         },
+         "type": "array",
+         "title": "Response List Models"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/projects": {
+   "post": {
+    "summary": "Create Project",
+    "operationId": "create_project",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NewProject"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProjectOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "get": {
+    "summary": "List Projects",
+    "operationId": "list_projects",
+    "parameters": [
+     {
+      "name": "archived",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Archived"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/ProjectSummary"
+         },
+         "title": "Response List Projects"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/projects/{project_id}": {
+   "get": {
+    "summary": "Get Project",
+    "operationId": "get_project",
     "parameters": [
      {
       "name": "project_id",
@@ -331,7 +434,824 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/DesktopOut"
+         "$ref": "#/components/schemas/ProjectOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "patch": {
+    "summary": "Update Project",
+    "operationId": "update_project",
+    "parameters": [
+     {
+      "name": "project_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Project Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProjectPatch"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProjectOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Delete Project",
+    "operationId": "delete_project",
+    "parameters": [
+     {
+      "name": "project_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Project Id"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/projects/{project_id}/sessions": {
+   "post": {
+    "summary": "Create Session",
+    "operationId": "create_session",
+    "parameters": [
+     {
+      "name": "project_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Project Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NewSession"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SessionOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/sessions/{session_id}": {
+   "get": {
+    "summary": "Get Session",
+    "operationId": "get_session",
+    "parameters": [
+     {
+      "name": "session_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Session Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SessionOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "patch": {
+    "summary": "Update Session",
+    "operationId": "update_session",
+    "parameters": [
+     {
+      "name": "session_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Session Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SessionPatch"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SessionOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Delete Session",
+    "operationId": "delete_session",
+    "parameters": [
+     {
+      "name": "session_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Session Id"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/sessions/{session_id}/messages": {
+   "post": {
+    "summary": "Write",
+    "description": "The owner's message to the lead. It opens a turn, or waits for the one running to end.",
+    "operationId": "write",
+    "parameters": [
+     {
+      "name": "session_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Session Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Say"
+       }
+      }
+     }
+    },
+    "responses": {
+     "202": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SessionOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/sessions/{session_id}/plan": {
+   "put": {
+    "summary": "Edit Plan",
+    "operationId": "edit_plan",
+    "parameters": [
+     {
+      "name": "session_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Session Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PlanProposal"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SessionOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/sessions/{session_id}/approve": {
+   "post": {
+    "summary": "Approve",
+    "operationId": "approve",
+    "parameters": [
+     {
+      "name": "session_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Session Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Approve"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SessionOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/gpu": {
+   "get": {
+    "summary": "Gpu Box",
+    "operationId": "gpu_box",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GpuBox"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/gpu/keep-warm": {
+   "put": {
+    "summary": "Keep Gpu Warm",
+    "description": "Holds the GPU box up for a demo, for at most 12 hours. 0 hands it back to the idle clock.",
+    "operationId": "keep_gpu_warm",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/KeepWarm"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GpuBox"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/node/runs": {
+   "get": {
+    "summary": "List Runs",
+    "operationId": "list_runs",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/NodeRun"
+         },
+         "type": "array",
+         "title": "Response List Runs"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/node/runs/{run_id}": {
+   "get": {
+    "summary": "Preview Run",
+    "operationId": "preview_run",
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Preview"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/node/runs/{run_id}/open": {
+   "post": {
+    "summary": "Open Run",
+    "description": "The run's preview. A finished run of this node that has no folder yet is written first;\na folder that exists is never written again here, so a licence chosen on it stays.",
+    "operationId": "open_run",
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Preview"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/node/runs/{run_id}/rebuild": {
+   "post": {
+    "summary": "Rebuild Run",
+    "description": "Writes the run's folder again from this node's records, keeping its licence and node.\nRefused once a record may name the folder's bundle.json, whose CID is the record's key.",
+    "operationId": "rebuild_run",
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Preview"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/node/runs/{run_id}/license": {
+   "put": {
+    "summary": "Set License",
+    "description": "Writes the chosen licence, and this node as the one that ran it, into bundle.json.",
+    "operationId": "set_license",
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/LicenceIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Preview"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/node/runs/{run_id}/files/{path}": {
+   "get": {
+    "summary": "Run File",
+    "operationId": "run_file",
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     },
+     {
+      "name": "path",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Path"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/node/runs/{run_id}/attest": {
+   "post": {
+    "summary": "Request Attestation",
+    "description": "Checks the run record the browser has just written against this run's files, then writes\nthe attestation, or queues it while the node's PDS is out of reach.",
+    "operationId": "request_attestation",
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AttestIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "202": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Attestation"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/node/publishers/{did}": {
+   "get": {
+    "summary": "Publisher Allowed",
+    "description": "Lets the browser learn before it writes a record whether attest would answer 403.",
+    "operationId": "publisher_allowed",
+    "parameters": [
+     {
+      "name": "did",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Did"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": {
+          "type": "boolean"
+         },
+         "title": "Response Publisher Allowed"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/node/runs/{run_id}/attestation": {
+   "get": {
+    "summary": "Attestation State",
+    "operationId": "attestation_state",
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Attestation"
         }
        }
       }
@@ -374,6 +1294,143 @@
  },
  "components": {
   "schemas": {
+   "Approve": {
+    "properties": {
+     "version": {
+      "type": "integer",
+      "title": "Version"
+     }
+    },
+    "type": "object",
+    "required": [
+     "version"
+    ],
+    "title": "Approve"
+   },
+   "AttestIn": {
+    "properties": {
+     "uri": {
+      "type": "string",
+      "title": "Uri"
+     },
+     "cid": {
+      "type": "string",
+      "title": "Cid"
+     }
+    },
+    "type": "object",
+    "required": [
+     "uri",
+     "cid"
+    ],
+    "title": "AttestIn"
+   },
+   "Attestation": {
+    "properties": {
+     "state": {
+      "type": "string",
+      "enum": [
+       "none",
+       "draft",
+       "queued",
+       "written"
+      ],
+      "title": "State"
+     },
+     "uri": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Uri"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     }
+    },
+    "type": "object",
+    "required": [
+     "state",
+     "uri",
+     "error"
+    ],
+    "title": "Attestation"
+   },
+   "DecisionOut": {
+    "properties": {
+     "id": {
+      "type": "integer",
+      "title": "Id"
+     },
+     "at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "At"
+     },
+     "tool": {
+      "type": "string",
+      "title": "Tool"
+     },
+     "reason": {
+      "type": "string",
+      "title": "Reason"
+     },
+     "track": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Track"
+     },
+     "vm": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Vm"
+     },
+     "gpu_shares": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Gpu Shares"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "at",
+     "tool",
+     "reason"
+    ],
+    "title": "DecisionOut",
+    "description": "A change the lead made to the run's compute, with its reason."
+   },
    "DesktopOut": {
     "properties": {
      "url": {
@@ -406,6 +1463,17 @@
        "web"
       ],
       "title": "Source"
+     },
+     "track": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Track"
      },
      "type": {
       "type": "string",
@@ -569,6 +1637,16 @@
       "type": "array",
       "title": "Media",
       "default": []
+     },
+     "gate": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Gate"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "type": "object",
@@ -580,130 +1658,106 @@
     ],
     "title": "Findings"
    },
-   "Graph": {
+   "Gate": {
     "properties": {
-     "project_id": {
-      "type": "string",
-      "title": "Project Id"
+     "passed": {
+      "type": "boolean",
+      "title": "Passed"
      },
-     "question": {
-      "type": "string",
-      "title": "Question"
-     },
-     "status": {
-      "type": "string",
-      "enum": [
-       "mapping",
-       "planning",
-       "planned",
-       "running",
-       "done",
-       "failed"
-      ],
-      "title": "Status"
-     },
-     "generated_at": {
-      "type": "string",
-      "format": "date-time",
-      "title": "Generated At"
-     },
-     "nodes": {
+     "checks": {
       "items": {
-       "$ref": "#/components/schemas/GraphNode"
+       "type": "string"
       },
       "type": "array",
-      "title": "Nodes"
+      "title": "Checks"
      },
-     "edges": {
+     "problems": {
       "items": {
-       "$ref": "#/components/schemas/GraphEdge"
+       "type": "string"
       },
       "type": "array",
-      "title": "Edges"
-     },
-     "sandboxes": {
-      "items": {
-       "$ref": "#/components/schemas/SandboxSummary"
-      },
-      "type": "array",
-      "title": "Sandboxes"
-     },
-     "trainings": {
-      "items": {
-       "$ref": "#/components/schemas/TrainingSummary"
-      },
-      "type": "array",
-      "title": "Trainings"
+      "title": "Problems"
      }
     },
     "type": "object",
     "required": [
-     "project_id",
-     "question",
-     "status",
-     "generated_at",
-     "nodes",
-     "edges",
-     "sandboxes",
-     "trainings"
+     "passed",
+     "checks",
+     "problems"
     ],
-    "title": "Graph"
+    "title": "Gate",
+    "description": "What the API's own run of the evidence gate found when the run settled."
    },
-   "GraphEdge": {
+   "GpuBox": {
     "properties": {
-     "source": {
-      "type": "string",
-      "title": "Source"
+     "managed": {
+      "type": "boolean",
+      "title": "Managed"
      },
-     "target": {
-      "type": "string",
-      "title": "Target"
-     },
-     "kind": {
+     "state": {
       "type": "string",
       "enum": [
-       "cites",
-       "runs",
-       "asks",
-       "tested_by",
-       "ran",
-       "produced"
+       "off",
+       "starting",
+       "ready",
+       "stopping"
       ],
-      "title": "Kind"
-     }
-    },
-    "type": "object",
-    "required": [
-     "source",
-     "target",
-     "kind"
-    ],
-    "title": "GraphEdge"
-   },
-   "GraphNode": {
-    "properties": {
-     "id": {
-      "type": "string",
-      "title": "Id"
+      "title": "State"
      },
-     "kind": {
-      "type": "string",
-      "enum": [
-       "project",
-       "source",
-       "sandbox",
-       "hypothesis",
-       "experiment",
-       "job",
-       "artifact"
+     "generation": {
+      "type": "integer",
+      "title": "Generation",
+      "default": 0
+     },
+     "ready_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
       ],
-      "title": "Kind"
+      "title": "Ready At"
      },
-     "label": {
-      "type": "string",
-      "title": "Label"
+     "busy_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Busy At"
      },
-     "status": {
+     "idle_minutes": {
+      "type": "integer",
+      "title": "Idle Minutes"
+     },
+     "keep_warm_until": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Keep Warm Until"
+     },
+     "problems": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Problems",
+      "default": []
+     },
+     "error": {
       "anyOf": [
        {
         "type": "string"
@@ -712,42 +1766,17 @@
         "type": "null"
        }
       ],
-      "title": "Status"
-     },
-     "summary": {
-      "type": "string",
-      "title": "Summary"
-     },
-     "stats": {
-      "additionalProperties": {
-       "anyOf": [
-        {
-         "type": "number"
-        },
-        {
-         "type": "integer"
-        },
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ]
-      },
-      "type": "object",
-      "title": "Stats",
-      "default": {}
+      "title": "Error"
      }
     },
     "type": "object",
     "required": [
-     "id",
-     "kind",
-     "label",
-     "summary"
+     "managed",
+     "state",
+     "idle_minutes"
     ],
-    "title": "GraphNode"
+    "title": "GpuBox",
+    "description": "The GPU box as its owner sees it. `managed` is false for a fixed box at GPU_HOST, which\nthe API neither starts nor stops; `problems` are doctor's from the last check."
    },
    "HTTPValidationError": {
     "properties": {
@@ -798,6 +1827,22 @@
      "evidence": {
       "type": "string",
       "title": "Evidence"
+     },
+     "computed": {
+      "type": "boolean",
+      "title": "Computed",
+      "default": false
+     },
+     "agent_note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Agent Note"
      }
     },
     "type": "object",
@@ -874,6 +1919,17 @@
       "type": "array",
       "title": "Log Tail",
       "default": []
+     },
+     "track": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Track"
      }
     },
     "type": "object",
@@ -920,6 +1976,35 @@
      "bytes"
     ],
     "title": "JobFile"
+   },
+   "KeepWarm": {
+    "properties": {
+     "hours": {
+      "type": "integer",
+      "maximum": 12.0,
+      "minimum": 0.0,
+      "title": "Hours"
+     }
+    },
+    "type": "object",
+    "required": [
+     "hours"
+    ],
+    "title": "KeepWarm"
+   },
+   "LicenceIn": {
+    "properties": {
+     "license": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9.+-]{0,63}$",
+      "title": "License"
+     }
+    },
+    "type": "object",
+    "required": [
+     "license"
+    ],
+    "title": "LicenceIn"
    },
    "Limits": {
     "properties": {
@@ -1053,6 +2138,18 @@
        }
       ],
       "title": "Job Id"
+     },
+     "artifact": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Artifact"
      }
     },
     "type": "object",
@@ -1062,43 +2159,109 @@
     ],
     "title": "Metric"
    },
-   "MetricSummary": {
+   "ModelChoice": {
     "properties": {
-     "experiment_id": {
+     "id": {
       "type": "string",
-      "title": "Experiment Id"
+      "title": "Id"
+     },
+     "provider": {
+      "type": "string",
+      "title": "Provider"
      },
      "name": {
       "type": "string",
       "title": "Name"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "provider",
+     "name"
+    ],
+    "title": "ModelChoice"
+   },
+   "NewProject": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Name"
+     }
+    },
+    "type": "object",
+    "required": [
+     "name"
+    ],
+    "title": "NewProject"
+   },
+   "NewSession": {
+    "properties": {
+     "model": {
+      "type": "string",
+      "title": "Model"
      },
-     "value": {
-      "type": "number",
-      "title": "Value"
+     "title": {
+      "type": "string",
+      "maxLength": 200,
+      "title": "Title",
+      "default": ""
+     }
+    },
+    "type": "object",
+    "required": [
+     "model"
+    ],
+    "title": "NewSession"
+   },
+   "NodeFile": {
+    "properties": {
+     "path": {
+      "type": "string",
+      "title": "Path"
      },
-     "baseline": {
-      "anyOf": [
-       {
-        "type": "number"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Baseline"
+     "bytes": {
+      "type": "integer",
+      "title": "Bytes"
      },
-     "delta_pct": {
-      "anyOf": [
-       {
-        "type": "number"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Delta Pct"
+     "mime_type": {
+      "type": "string",
+      "title": "Mime Type"
+     }
+    },
+    "type": "object",
+    "required": [
+     "path",
+     "bytes",
+     "mime_type"
+    ],
+    "title": "NodeFile"
+   },
+   "NodeRun": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
      },
-     "job_id": {
+     "question": {
+      "type": "string",
+      "title": "Question"
+     },
+     "kind": {
+      "type": "string",
+      "title": "Kind"
+     },
+     "origin": {
+      "type": "string",
+      "title": "Origin"
+     },
+     "status": {
+      "type": "string",
+      "title": "Status"
+     },
+     "license": {
       "anyOf": [
        {
         "type": "string"
@@ -1107,33 +2270,187 @@
         "type": "null"
        }
       ],
-      "title": "Job Id"
+      "title": "License"
+     },
+     "published": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StrongRef"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "problems": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Problems"
      }
     },
     "type": "object",
     "required": [
-     "experiment_id",
-     "name",
-     "value"
+     "id",
+     "question",
+     "kind",
+     "origin",
+     "status",
+     "license",
+     "published",
+     "problems"
     ],
-    "title": "MetricSummary"
+    "title": "NodeRun"
    },
-   "NewProject": {
+   "PassRule": {
     "properties": {
-     "question": {
+     "hypothesis": {
       "type": "string",
-      "maxLength": 500,
-      "minLength": 10,
-      "title": "Question"
+      "title": "Hypothesis"
+     },
+     "experiment": {
+      "type": "string",
+      "title": "Experiment"
+     },
+     "metric": {
+      "type": "string",
+      "title": "Metric"
+     },
+     "compare_to": {
+      "type": "string",
+      "title": "Compare To"
+     },
+     "better": {
+      "type": "string",
+      "enum": [
+       "higher",
+       "lower"
+      ],
+      "title": "Better"
+     },
+     "seeds": {
+      "type": "integer",
+      "minimum": 1.0,
+      "title": "Seeds"
+     },
+     "supported": {
+      "$ref": "#/components/schemas/Supported"
+     },
+     "refuted": {
+      "$ref": "#/components/schemas/Refuted"
      }
     },
+    "additionalProperties": false,
     "type": "object",
     "required": [
-     "question"
+     "hypothesis",
+     "experiment",
+     "metric",
+     "compare_to",
+     "better",
+     "seeds",
+     "supported",
+     "refuted"
     ],
-    "title": "NewProject"
+    "title": "PassRule",
+    "description": "What decides one hypothesis of a test run. The evidence gate validates how rules fit the\nplan; this model only fixes their shape."
    },
    "Plan": {
+    "properties": {
+     "version": {
+      "type": "integer",
+      "title": "Version",
+      "default": 1
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "explore",
+       "test"
+      ],
+      "title": "Kind",
+      "default": "explore"
+     },
+     "intent": {
+      "type": "string",
+      "title": "Intent"
+     },
+     "hypotheses": {
+      "items": {
+       "$ref": "#/components/schemas/Hypothesis"
+      },
+      "type": "array",
+      "title": "Hypotheses"
+     },
+     "experiments": {
+      "items": {
+       "$ref": "#/components/schemas/PlannedExperiment"
+      },
+      "type": "array",
+      "title": "Experiments"
+     },
+     "pass_rules": {
+      "items": {
+       "$ref": "#/components/schemas/PassRule"
+      },
+      "type": "array",
+      "title": "Pass Rules",
+      "default": []
+     },
+     "vms": {
+      "items": {
+       "$ref": "#/components/schemas/PlannedVm"
+      },
+      "type": "array",
+      "title": "Vms",
+      "default": []
+     },
+     "tracks": {
+      "items": {
+       "$ref": "#/components/schemas/PlannedTrack"
+      },
+      "type": "array",
+      "title": "Tracks",
+      "default": []
+     },
+     "approved_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Approved At"
+     },
+     "rules_sha256": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rules Sha256"
+     },
+     "limits": {
+      "$ref": "#/components/schemas/Limits"
+     }
+    },
+    "type": "object",
+    "required": [
+     "intent",
+     "hypotheses",
+     "experiments",
+     "limits"
+    ],
+    "title": "Plan"
+   },
+   "PlanProposal": {
     "properties": {
      "intent": {
       "type": "string",
@@ -1153,18 +2470,95 @@
       "type": "array",
       "title": "Experiments"
      },
-     "limits": {
-      "$ref": "#/components/schemas/Limits"
+     "pass_rules": {
+      "items": {
+       "$ref": "#/components/schemas/PassRule"
+      },
+      "type": "array",
+      "title": "Pass Rules",
+      "default": []
+     },
+     "vms": {
+      "items": {
+       "$ref": "#/components/schemas/PlannedVm"
+      },
+      "type": "array",
+      "title": "Vms",
+      "default": []
+     },
+     "tracks": {
+      "items": {
+       "$ref": "#/components/schemas/PlannedTrack"
+      },
+      "type": "array",
+      "title": "Tracks",
+      "default": []
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "explore",
+       "test"
+      ],
+      "title": "Kind",
+      "default": "explore"
      }
     },
     "type": "object",
     "required": [
      "intent",
      "hypotheses",
-     "experiments",
-     "limits"
+     "experiments"
     ],
-    "title": "Plan"
+    "title": "PlanProposal",
+    "description": "A plan as the lead proposes it and the owner edits it. Limits come from its estimates."
+   },
+   "PlanVersion": {
+    "properties": {
+     "version": {
+      "type": "integer",
+      "title": "Version"
+     },
+     "author": {
+      "type": "string",
+      "enum": [
+       "lead",
+       "owner"
+      ],
+      "title": "Author"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "proposed",
+       "superseded",
+       "approved"
+      ],
+      "title": "Status"
+     },
+     "run_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Id"
+     },
+     "plan": {
+      "$ref": "#/components/schemas/Plan"
+     }
+    },
+    "type": "object",
+    "required": [
+     "version",
+     "author",
+     "status",
+     "plan"
+    ],
+    "title": "PlanVersion"
    },
    "PlannedExperiment": {
     "properties": {
@@ -1201,7 +2595,221 @@
     ],
     "title": "PlannedExperiment"
    },
-   "Project": {
+   "PlannedTrack": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^T[1-6]$",
+      "title": "Id"
+     },
+     "title": {
+      "type": "string",
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Title"
+     },
+     "brief": {
+      "type": "string",
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Brief"
+     },
+     "experiments": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "minItems": 1,
+      "title": "Experiments"
+     },
+     "vm": {
+      "type": "string",
+      "title": "Vm"
+     },
+     "cpus": {
+      "type": "number",
+      "maximum": 8.0,
+      "exclusiveMinimum": 0.0,
+      "title": "Cpus"
+     },
+     "memory_gb": {
+      "type": "integer",
+      "maximum": 16.0,
+      "minimum": 1.0,
+      "title": "Memory Gb"
+     },
+     "gpu_shares": {
+      "type": "integer",
+      "maximum": 4.0,
+      "minimum": 0.0,
+      "title": "Gpu Shares",
+      "default": 0
+     },
+     "harness": {
+      "type": "string",
+      "enum": [
+       "claude",
+       "pi"
+      ],
+      "title": "Harness",
+      "default": "claude"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 120
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
+     "reason": {
+      "type": "string",
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Reason"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "title",
+     "brief",
+     "experiments",
+     "vm",
+     "cpus",
+     "memory_gb",
+     "reason"
+    ],
+    "title": "PlannedTrack",
+    "description": "One line of the plan: one agent in one workspace, the CPU and memory it takes from its VM,\nand the most GPU shares (quarter GPUs) its jobs may hold at once."
+   },
+   "PlannedVm": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^V[1-9]$",
+      "title": "Id"
+     },
+     "size": {
+      "type": "string",
+      "enum": [
+       "small",
+       "default",
+       "large"
+      ],
+      "title": "Size",
+      "default": "default"
+     },
+     "reason": {
+      "type": "string",
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Reason"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "reason"
+    ],
+    "title": "PlannedVm",
+    "description": "A sandbox VM the plan opens. Its workspaces are the tracks that name it."
+   },
+   "PostOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "At"
+     },
+     "track": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Track"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "finding",
+       "dataset",
+       "request",
+       "warning",
+       "proposal",
+       "message"
+      ],
+      "title": "Kind"
+     },
+     "text": {
+      "type": "string",
+      "title": "Text"
+     },
+     "to": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "To"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "answer": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "accepted",
+         "merged",
+         "jobs",
+         "rejected"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Answer"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "at",
+     "kind",
+     "text"
+    ],
+    "title": "PostOut",
+    "description": "A post on a run's board. `track` is None for the lead; `to` is the one track a message\nis for, or \"lead\"."
+   },
+   "Preview": {
     "properties": {
      "id": {
       "type": "string",
@@ -1211,32 +2819,166 @@
       "type": "string",
       "title": "Question"
      },
+     "kind": {
+      "type": "string",
+      "title": "Kind"
+     },
+     "origin": {
+      "type": "string",
+      "title": "Origin"
+     },
      "status": {
       "type": "string",
-      "enum": [
-       "mapping",
-       "planning",
-       "planned",
-       "running",
-       "done",
-       "failed"
-      ],
       "title": "Status"
+     },
+     "license": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "License"
+     },
+     "published": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StrongRef"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "problems": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Problems"
+     },
+     "node": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Node"
+     },
+     "created_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created At"
+     },
+     "fork_of": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StrongRef"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "reproduces": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StrongRef"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "files": {
+      "items": {
+       "$ref": "#/components/schemas/NodeFile"
+      },
+      "type": "array",
+      "title": "Files"
+     },
+     "total_bytes": {
+      "type": "integer",
+      "title": "Total Bytes"
+     },
+     "left_out": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Left Out"
+     },
+     "can_rebuild": {
+      "type": "boolean",
+      "title": "Can Rebuild"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "question",
+     "kind",
+     "origin",
+     "status",
+     "license",
+     "published",
+     "problems",
+     "node",
+     "created_at",
+     "fork_of",
+     "reproduces",
+     "files",
+     "total_bytes",
+     "left_out",
+     "can_rebuild"
+    ],
+    "title": "Preview"
+   },
+   "ProjectOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "archived": {
+      "type": "boolean",
+      "title": "Archived"
      },
      "created_at": {
       "type": "string",
       "format": "date-time",
       "title": "Created At"
      },
-     "failure": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/Failure"
-       },
-       {
-        "type": "null"
-       }
-      ]
+     "sessions": {
+      "items": {
+       "$ref": "#/components/schemas/SessionSummary"
+      },
+      "type": "array",
+      "title": "Sessions",
+      "default": []
+     },
+     "runs": {
+      "items": {
+       "$ref": "#/components/schemas/RunSummary"
+      },
+      "type": "array",
+      "title": "Runs",
+      "default": []
      },
      "sources": {
       "items": {
@@ -1245,46 +2987,46 @@
       "type": "array",
       "title": "Sources",
       "default": []
-     },
-     "plan": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/Plan"
-       },
-       {
-        "type": "null"
-       }
-      ]
-     },
-     "run": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/Run"
-       },
-       {
-        "type": "null"
-       }
-      ]
-     },
-     "findings": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/Findings"
-       },
-       {
-        "type": "null"
-       }
-      ]
      }
     },
     "type": "object",
     "required": [
      "id",
-     "question",
-     "status",
+     "name",
+     "archived",
      "created_at"
     ],
-    "title": "Project"
+    "title": "ProjectOut"
+   },
+   "ProjectPatch": {
+    "properties": {
+     "name": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 200,
+        "minLength": 1
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "archived": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Archived"
+     }
+    },
+    "type": "object",
+    "title": "ProjectPatch"
    },
    "ProjectSummary": {
     "properties": {
@@ -1292,21 +3034,13 @@
       "type": "string",
       "title": "Id"
      },
-     "question": {
+     "name": {
       "type": "string",
-      "title": "Question"
+      "title": "Name"
      },
-     "status": {
-      "type": "string",
-      "enum": [
-       "mapping",
-       "planning",
-       "planned",
-       "running",
-       "done",
-       "failed"
-      ],
-      "title": "Status"
+     "archived": {
+      "type": "boolean",
+      "title": "Archived"
      },
      "created_at": {
       "type": "string",
@@ -1317,8 +3051,8 @@
     "type": "object",
     "required": [
      "id",
-     "question",
-     "status",
+     "name",
+     "archived",
      "created_at"
     ],
     "title": "ProjectSummary"
@@ -1347,7 +3081,87 @@
     ],
     "title": "Provenance"
    },
-   "Run": {
+   "Refuted": {
+    "properties": {
+     "mean_gain_max": {
+      "type": "number",
+      "title": "Mean Gain Max"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "mean_gain_max"
+    ],
+    "title": "Refuted"
+   },
+   "RequestAnswer": {
+    "properties": {
+     "approve": {
+      "type": "boolean",
+      "title": "Approve"
+     }
+    },
+    "type": "object",
+    "required": [
+     "approve"
+    ],
+    "title": "RequestAnswer"
+   },
+   "RequestOut": {
+    "properties": {
+     "id": {
+      "type": "integer",
+      "title": "Id"
+     },
+     "asked_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Asked At"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "track",
+       "gpu_shares",
+       "gpu_seconds",
+       "model_tokens",
+       "web_calls"
+      ],
+      "title": "Kind"
+     },
+     "what": {
+      "type": "string",
+      "title": "What"
+     },
+     "reason": {
+      "type": "string",
+      "title": "Reason"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "waiting",
+       "approved",
+       "refused",
+       "expired"
+      ],
+      "title": "Status"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "asked_at",
+     "kind",
+     "what",
+     "reason",
+     "status"
+    ],
+    "title": "RequestOut",
+    "description": "Something the lead asked for beyond the approved plan or the run's limits, and the\nowner's answer."
+   },
+   "RunDetail": {
     "properties": {
      "status": {
       "type": "string",
@@ -1409,15 +3223,99 @@
       "type": "array",
       "title": "Experiments",
       "default": []
+     },
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "project_id": {
+      "type": "string",
+      "title": "Project Id"
+     },
+     "session_id": {
+      "type": "string",
+      "title": "Session Id"
+     },
+     "question": {
+      "type": "string",
+      "title": "Question"
+     },
+     "plan": {
+      "$ref": "#/components/schemas/Plan"
+     },
+     "failure": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Failure"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "findings": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Findings"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "vms": {
+      "items": {
+       "$ref": "#/components/schemas/VmOut"
+      },
+      "type": "array",
+      "title": "Vms",
+      "default": []
+     },
+     "tracks": {
+      "items": {
+       "$ref": "#/components/schemas/TrackOut"
+      },
+      "type": "array",
+      "title": "Tracks",
+      "default": []
+     },
+     "decisions": {
+      "items": {
+       "$ref": "#/components/schemas/DecisionOut"
+      },
+      "type": "array",
+      "title": "Decisions",
+      "default": []
+     },
+     "board": {
+      "items": {
+       "$ref": "#/components/schemas/PostOut"
+      },
+      "type": "array",
+      "title": "Board",
+      "default": []
+     },
+     "requests": {
+      "items": {
+       "$ref": "#/components/schemas/RequestOut"
+      },
+      "type": "array",
+      "title": "Requests",
+      "default": []
      }
     },
     "type": "object",
     "required": [
      "status",
      "started_at",
-     "gpu_budget_seconds"
+     "gpu_budget_seconds",
+     "id",
+     "project_id",
+     "session_id",
+     "question",
+     "plan"
     ],
-    "title": "Run"
+    "title": "RunDetail"
    },
    "RunExperiment": {
     "properties": {
@@ -1447,6 +3345,17 @@
       "type": "array",
       "title": "Metrics",
       "default": []
+     },
+     "track": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Track"
      }
     },
     "type": "object",
@@ -1456,11 +3365,27 @@
     ],
     "title": "RunExperiment"
    },
-   "SandboxSummary": {
+   "RunSummary": {
     "properties": {
      "id": {
       "type": "string",
       "title": "Id"
+     },
+     "session_id": {
+      "type": "string",
+      "title": "Session Id"
+     },
+     "question": {
+      "type": "string",
+      "title": "Question"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "explore",
+       "test"
+      ],
+      "title": "Kind"
      },
      "status": {
       "type": "string",
@@ -1488,87 +3413,218 @@
        }
       ],
       "title": "Ended At"
-     },
-     "duration_seconds": {
-      "type": "number",
-      "title": "Duration Seconds"
-     },
-     "gpu_seconds": {
-      "type": "number",
-      "title": "Gpu Seconds"
-     },
-     "gpu_budget_seconds": {
-      "type": "integer",
-      "title": "Gpu Budget Seconds"
-     },
-     "jobs_total": {
-      "type": "integer",
-      "title": "Jobs Total"
-     },
-     "jobs_done": {
-      "type": "integer",
-      "title": "Jobs Done"
-     },
-     "jobs_failed": {
-      "type": "integer",
-      "title": "Jobs Failed"
-     },
-     "experiments_total": {
-      "type": "integer",
-      "title": "Experiments Total"
-     },
-     "experiments_done": {
-      "type": "integer",
-      "title": "Experiments Done"
-     },
-     "web_calls": {
-      "type": "integer",
-      "title": "Web Calls",
-      "default": 0
-     },
-     "verdicts": {
-      "additionalProperties": {
-       "type": "integer"
-      },
-      "type": "object",
-      "title": "Verdicts",
-      "default": {}
-     },
-     "best": {
-      "items": {
-       "$ref": "#/components/schemas/MetricSummary"
-      },
-      "type": "array",
-      "title": "Best",
-      "default": []
-     },
-     "artifacts": {
-      "type": "integer",
-      "title": "Artifacts",
-      "default": 0
-     },
-     "summary": {
-      "type": "string",
-      "title": "Summary"
      }
     },
     "type": "object",
     "required": [
      "id",
+     "session_id",
+     "question",
+     "kind",
      "status",
-     "started_at",
-     "duration_seconds",
-     "gpu_seconds",
-     "gpu_budget_seconds",
-     "jobs_total",
-     "jobs_done",
-     "jobs_failed",
-     "experiments_total",
-     "experiments_done",
-     "summary"
+     "started_at"
     ],
-    "title": "SandboxSummary",
-    "description": "One research sandbox (track): one Boat VM and its agent."
+    "title": "RunSummary"
+   },
+   "Said": {
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "owner",
+       "event",
+       "lead",
+       "tool",
+       "note"
+      ],
+      "title": "Kind"
+     },
+     "text": {
+      "type": "string",
+      "title": "Text"
+     },
+     "turn": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Turn"
+     }
+    },
+    "type": "object",
+    "required": [
+     "kind",
+     "text"
+    ],
+    "title": "Said",
+    "description": "One line of a session's conversation, built from its inbox and its turns."
+   },
+   "Say": {
+    "properties": {
+     "text": {
+      "type": "string",
+      "maxLength": 8000,
+      "minLength": 1,
+      "title": "Text"
+     }
+    },
+    "type": "object",
+    "required": [
+     "text"
+    ],
+    "title": "Say"
+   },
+   "SessionOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "project_id": {
+      "type": "string",
+      "title": "Project Id"
+     },
+     "title": {
+      "type": "string",
+      "title": "Title"
+     },
+     "model": {
+      "type": "string",
+      "title": "Model"
+     },
+     "archived": {
+      "type": "boolean",
+      "title": "Archived"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Created At"
+     },
+     "working": {
+      "type": "boolean",
+      "title": "Working"
+     },
+     "conversation": {
+      "items": {
+       "$ref": "#/components/schemas/Said"
+      },
+      "type": "array",
+      "title": "Conversation",
+      "default": []
+     },
+     "runs": {
+      "items": {
+       "$ref": "#/components/schemas/RunSummary"
+      },
+      "type": "array",
+      "title": "Runs",
+      "default": []
+     },
+     "tokens_used": {
+      "type": "integer",
+      "title": "Tokens Used",
+      "default": 0
+     },
+     "plan": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlanVersion"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "project_id",
+     "title",
+     "model",
+     "archived",
+     "created_at",
+     "working"
+    ],
+    "title": "SessionOut"
+   },
+   "SessionPatch": {
+    "properties": {
+     "title": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 200
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     },
+     "archived": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Archived"
+     }
+    },
+    "type": "object",
+    "title": "SessionPatch"
+   },
+   "SessionSummary": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "project_id": {
+      "type": "string",
+      "title": "Project Id"
+     },
+     "title": {
+      "type": "string",
+      "title": "Title"
+     },
+     "model": {
+      "type": "string",
+      "title": "Model"
+     },
+     "archived": {
+      "type": "boolean",
+      "title": "Archived"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Created At"
+     },
+     "working": {
+      "type": "boolean",
+      "title": "Working"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "project_id",
+     "title",
+     "model",
+     "archived",
+     "created_at",
+     "working"
+    ],
+    "title": "SessionSummary"
    },
    "Source": {
     "properties": {
@@ -1685,46 +3741,106 @@
     ],
     "title": "Source"
    },
-   "TrainingSummary": {
+   "StrongRef": {
     "properties": {
-     "job_id": {
+     "uri": {
       "type": "string",
-      "title": "Job Id"
+      "title": "Uri"
      },
-     "experiment_id": {
+     "cid": {
       "type": "string",
-      "title": "Experiment Id"
+      "title": "Cid"
+     }
+    },
+    "type": "object",
+    "required": [
+     "uri",
+     "cid"
+    ],
+    "title": "StrongRef"
+   },
+   "Supported": {
+    "properties": {
+     "mean_gain_min": {
+      "type": "number",
+      "title": "Mean Gain Min"
+     },
+     "every_seed_improves": {
+      "type": "boolean",
+      "title": "Every Seed Improves",
+      "default": false
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "mean_gain_min"
+    ],
+    "title": "Supported"
+   },
+   "TrackOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "title": {
+      "type": "string",
+      "title": "Title"
+     },
+     "vm": {
+      "type": "string",
+      "title": "Vm"
+     },
+     "cpus": {
+      "type": "number",
+      "title": "Cpus"
+     },
+     "memory_gb": {
+      "type": "integer",
+      "title": "Memory Gb"
+     },
+     "gpu_shares": {
+      "type": "integer",
+      "title": "Gpu Shares"
      },
      "status": {
       "type": "string",
       "enum": [
+       "planned",
+       "wanted",
+       "starting",
        "running",
-       "done",
-       "failed"
+       "stopping",
+       "ended"
       ],
       "title": "Status"
      },
-     "exit_code": {
+     "outcome": {
       "anyOf": [
        {
-        "type": "integer"
+        "type": "string",
+        "enum": [
+         "done",
+         "failed",
+         "stopped"
+        ]
        },
        {
         "type": "null"
        }
       ],
-      "title": "Exit Code"
+      "title": "Outcome"
      },
-     "command": {
+     "failure": {
       "anyOf": [
        {
-        "type": "string"
+        "$ref": "#/components/schemas/Failure"
        },
        {
         "type": "null"
        }
-      ],
-      "title": "Command"
+      ]
      },
      "started_at": {
       "anyOf": [
@@ -1749,44 +3865,20 @@
        }
       ],
       "title": "Ended At"
-     },
-     "gpu_seconds": {
-      "type": "number",
-      "title": "Gpu Seconds",
-      "default": 0
-     },
-     "metrics": {
-      "items": {
-       "$ref": "#/components/schemas/MetricSummary"
-      },
-      "type": "array",
-      "title": "Metrics",
-      "default": []
-     },
-     "output_files": {
-      "type": "integer",
-      "title": "Output Files",
-      "default": 0
-     },
-     "output_bytes": {
-      "type": "integer",
-      "title": "Output Bytes",
-      "default": 0
-     },
-     "summary": {
-      "type": "string",
-      "title": "Summary"
      }
     },
     "type": "object",
     "required": [
-     "job_id",
-     "experiment_id",
-     "status",
-     "summary"
+     "id",
+     "title",
+     "vm",
+     "cpus",
+     "memory_gb",
+     "gpu_shares",
+     "status"
     ],
-    "title": "TrainingSummary",
-    "description": "One GPU job: what it ran, how long, what it measured and wrote."
+    "title": "TrackOut",
+    "description": "A track as the owner sees it. Its token stays in the API."
    },
    "ValidationError": {
     "properties": {
@@ -1827,6 +3919,48 @@
      "type"
     ],
     "title": "ValidationError"
+   },
+   "VmOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "size": {
+      "type": "string",
+      "title": "Size"
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "planned",
+       "wanted",
+       "open",
+       "failed",
+       "closing",
+       "closed"
+      ],
+      "title": "State"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "size",
+     "state"
+    ],
+    "title": "VmOut"
    }
   }
  }

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Markdown } from "./markdown";
 
 const render = (text: string, known: string[] = []) =>
-  renderToStaticMarkup(<Markdown text={text} known={new Set(known)} />);
+  renderToStaticMarkup(<Markdown text={text} known={new Map(known.map((id) => [id, id]))} />);
 
 describe("markdown from a bundle", () => {
   it("shows an image as its alt text and loads nothing", () => {

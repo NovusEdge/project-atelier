@@ -1,0 +1,21 @@
+{
+  "lexicon": 1,
+  "id": "dev.khimani.atelier.node",
+  "defs": {
+    "main": {
+      "type": "record",
+      "description": "An Atelier node: the account that attests the runs it ran.",
+      "key": "literal:self",
+      "record": {
+        "type": "object",
+        "required": ["schemaVersion", "name", "operator"],
+        "properties": {
+          "schemaVersion": { "type": "integer", "const": 1 },
+          "name": { "type": "string", "maxLength": 100 },
+          "description": { "type": "string", "maxLength": 1000 },
+          "operator": { "type": "string", "format": "did" }
+        }
+      }
+    }
+  }
+}

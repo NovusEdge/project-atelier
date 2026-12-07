@@ -1,16 +1,24 @@
-import type { Bundle } from "../bundle/types";
+import type { Bundle, Verdict } from "../bundle/types";
 import { count, NOT_RECORDED, seconds } from "./format";
 import { Markdown } from "./markdown";
 
-export function FindingsSection({ bundle, known }: { bundle: Bundle; known: ReadonlySet<string> }) {
-  const hypothesis = new Map(bundle.plan.hypotheses.map((h) => [h.id, h.text]));
+type Props = {
+  hypotheses: { id: string; text: string }[];
+  verdicts: Verdict[];
+  report: string;
+  nextDirections: string[];
+  known: ReadonlyMap<string, string>;
+};
+
+export function FindingsSection({ hypotheses, verdicts, report, nextDirections, known }: Props) {
+  const hypothesis = new Map(hypotheses.map((h) => [h.id, h.text]));
   return (
     <section data-section="findings" className="grid grid-cols-1 gap-10">
       <div data-section="verdicts" className="grid grid-cols-1 gap-6">
         <h2 className="text-3xl">Verdicts</h2>
-        {bundle.verdicts.length === 0 && <p className="text-ink-3">This run gave no verdicts.</p>}
+        {verdicts.length === 0 && <p className="text-ink-3">This run gave no verdicts.</p>}
         <ul className="grid grid-cols-1 gap-8">
-          {bundle.verdicts.map((verdict) => (
+          {verdicts.map((verdict) => (
             <li key={verdict.hypothesis_id} className="grid grid-cols-1 gap-3">
               <p>
                 <span className="chip on mr-3">{verdict.verdict}</span>
@@ -29,18 +37,18 @@ export function FindingsSection({ bundle, known }: { bundle: Bundle; known: Read
 
       <div data-section="report" className="grid grid-cols-1 gap-6">
         <h2 className="text-3xl">Report</h2>
-        {bundle.report_md ? (
-          <Markdown text={bundle.report_md} known={known} />
+        {report ? (
+          <Markdown text={report} known={known} />
         ) : (
           <p className="text-ink-3">This run wrote no report.</p>
         )}
       </div>
 
-      {bundle.next_directions.length > 0 && (
+      {nextDirections.length > 0 && (
         <div data-section="next" className="grid grid-cols-1 gap-6">
           <h2 className="text-3xl">What to try next</h2>
           <ul className="grid grid-cols-1 gap-0">
-            {bundle.next_directions.map((direction) => (
+            {nextDirections.map((direction) => (
               <li key={direction} className="row">
                 <span>{direction}</span>
               </li>

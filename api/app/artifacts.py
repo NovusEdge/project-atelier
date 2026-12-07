@@ -12,8 +12,8 @@ import tempfile
 from pathlib import Path
 
 COLLECT = Path(__file__).resolve().parents[2] / "infra" / "gpu" / "collect.py"
-# harness/ph's SAFE_ID. The id comes from the VM's jobs.jsonl and becomes a directory under
-# ARTIFACTS_DIR, so anything else (`../../x`) could create directories outside it.
+# harness/atelier's SAFE_ID. The id comes from a workspace's jobs.jsonl and becomes a directory
+# under ARTIFACTS_DIR, so anything else (`../../x`) could create directories outside it.
 SAFE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
@@ -34,23 +34,52 @@ def finished_experiments(jobs: list[dict]) -> list[str]:
 
 
 def collect_run(
-    host: str, private_key: str, run_id: str, jobs: list[dict], root: str
+    host: str,
+    private_key: str,
+    run_id: str,
+    jobs: list[dict],
+    root: str,
+    known_host: str = "",
+    tokens: dict[str, str] | None = None,
 ) -> list[dict]:
-    """Copies every finished experiment's out/; returns one artifact.json per experiment copied."""
+    """Copies every finished experiment's out/ with its fetch token; returns one artifact.json per
+    experiment copied, or an error entry for one that could not be, such as when the GPU box is
+    already deleted."""
     exps = finished_experiments(jobs)
-    if not exps or not host or not private_key:
+    if exps and not (host and private_key and tokens):
+        why = "not collected: the GPU box was off, or no key or job secret reaches it"
+        return [{"kind": "model", "run": run_id, "name": exp, "error": why} for exp in exps]
+    if not exps:
         return []
     mod = _collect_module()
     target = host.split("@", 1)[-1]  # collect.py adds the ph@ itself
     out = []
+    try:
+        Path(root).mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        why = f"the artifact store {root} cannot be created: {e.strerror}"
+        return [{"kind": "model", "run": run_id, "name": exp, "error": why} for exp in exps]
     with tempfile.TemporaryDirectory() as tmp:
         key = Path(tmp) / "gpu"
         key.write_text(private_key.strip() + "\n")
         os.chmod(key, 0o600)
+        known = None
+        if known_host:
+            known = Path(tmp) / "known_hosts"
+            known.write_text(known_host + "\n")
         for exp in exps:
             try:
                 out.append(
-                    mod.collect(target, str(key), "model", run_id, exp, Path(root) / run_id / exp)
+                    mod.collect(
+                        target,
+                        str(key),
+                        "model",
+                        run_id,
+                        exp,
+                        Path(root) / run_id / exp,
+                        known_hosts=str(known) if known else None,
+                        token=tokens.get(exp, ""),
+                    )
                 )
             except mod.CollectError as e:
                 out.append({"kind": "model", "run": run_id, "name": exp, "error": str(e)[:300]})

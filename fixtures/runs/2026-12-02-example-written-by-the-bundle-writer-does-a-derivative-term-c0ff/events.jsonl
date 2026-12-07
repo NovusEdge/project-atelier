@@ -1,0 +1,31 @@
+{"schema_version": 1, "seq": 1, "ts": "2026-12-02T09:00:00+00:00", "track": null, "source": "run", "type": "approved", "message": "The plan is approved and its pass rules are frozen."}
+{"schema_version": 1, "seq": 2, "ts": "2026-12-02T09:00:40+00:00", "track": "T1", "source": "run", "type": "track", "message": "T1 started on V1"}
+{"schema_version": 1, "seq": 3, "ts": "2026-12-02T09:00:50+00:00", "track": "T1", "source": "agent", "type": "text", "message": "I run E1 on two seeds."}
+{"schema_version": 1, "seq": 4, "ts": "2026-12-02T09:00:50+00:00", "track": "T2", "source": "run", "type": "track", "message": "T2 started on V1"}
+{"schema_version": 1, "seq": 5, "ts": "2026-12-02T09:00:52+00:00", "track": "T1", "source": "web", "type": "web", "message": "W1 search 'derivative term cart-pole': 5 results"}
+{"schema_version": 1, "seq": 6, "ts": "2026-12-02T09:00:55+00:00", "track": "T1", "source": "agent", "type": "tool", "message": "{\"command\": \"atelier run E1 -- bash sim.sh\"}", "name": "Bash"}
+{"schema_version": 1, "seq": 7, "ts": "2026-12-02T09:01:00+00:00", "track": "T1", "source": "run", "type": "experiment", "message": "J1 started: bash sim.sh pd.json --seed 0", "experiment_id": "E1", "job_id": "J1", "status": "running"}
+{"schema_version": 1, "seq": 8, "ts": "2026-12-02T09:01:00+00:00", "track": "T2", "source": "agent", "type": "text", "message": "I run E2 on two seeds."}
+{"schema_version": 1, "seq": 9, "ts": "2026-12-02T09:01:05+00:00", "track": "T2", "source": "agent", "type": "tool", "message": "{\"command\": \"atelier run E2 -- bash sim.sh\"}", "name": "Bash"}
+{"schema_version": 1, "seq": 10, "ts": "2026-12-02T09:01:10+00:00", "track": "T2", "source": "run", "type": "experiment", "message": "J1001 started: bash sim.sh cart.json --seed 0", "experiment_id": "E2", "job_id": "J1001", "status": "running"}
+{"schema_version": 1, "seq": 11, "ts": "2026-12-02T09:01:25+00:00", "track": "T2", "source": "run", "type": "heartbeat", "message": "GPU job running", "experiment_id": "E2", "job_id": "J1001", "gpu_seconds": 15.0}
+{"schema_version": 1, "seq": 12, "ts": "2026-12-02T09:01:30+00:00", "track": "T1", "source": "run", "type": "experiment", "message": "J1 done (exit 0)", "experiment_id": "E1", "job_id": "J1", "status": "done"}
+{"schema_version": 1, "seq": 13, "ts": "2026-12-02T09:01:31+00:00", "track": "T1", "source": "run", "type": "metric", "message": "seconds_balanced_seed0 9.5 vs 2.25", "name": "seconds_balanced_seed0", "experiment_id": "E1", "job_id": "J1", "value": 9.5}
+{"schema_version": 1, "seq": 14, "ts": "2026-12-02T09:01:35+00:00", "track": "T1", "source": "run", "type": "experiment", "message": "J2 started: bash sim.sh pd.json --seed 1", "experiment_id": "E1", "job_id": "J2", "status": "running"}
+{"schema_version": 1, "seq": 15, "ts": "2026-12-02T09:01:40+00:00", "track": "T2", "source": "run", "type": "experiment", "message": "J1001 GPU job done (exit 0)", "experiment_id": "E2", "job_id": "J1001", "status": "done", "gpu_seconds": 30.0}
+{"schema_version": 1, "seq": 16, "ts": "2026-12-02T09:01:41+00:00", "track": "T2", "source": "run", "type": "metric", "message": "max_abs_x_seed0 0.8 vs 1.9", "name": "max_abs_x_seed0", "experiment_id": "E2", "job_id": "J1001", "value": 0.8}
+{"schema_version": 1, "seq": 17, "ts": "2026-12-02T09:01:45+00:00", "track": "T2", "source": "run", "type": "experiment", "message": "J1002 started: bash sim.sh cart.json --seed 1", "experiment_id": "E2", "job_id": "J1002", "status": "running"}
+{"schema_version": 1, "seq": 18, "ts": "2026-12-02T09:02:00+00:00", "track": "T2", "source": "run", "type": "heartbeat", "message": "GPU job running", "experiment_id": "E2", "job_id": "J1002", "gpu_seconds": 15.0}
+{"schema_version": 1, "seq": 19, "ts": "2026-12-02T09:02:05+00:00", "track": "T1", "source": "run", "type": "experiment", "message": "J2 done (exit 0)", "experiment_id": "E1", "job_id": "J2", "status": "done"}
+{"schema_version": 1, "seq": 20, "ts": "2026-12-02T09:02:06+00:00", "track": "T1", "source": "run", "type": "metric", "message": "seconds_balanced_seed1 9.75 vs 2.5", "name": "seconds_balanced_seed1", "experiment_id": "E1", "job_id": "J2", "value": 9.75}
+{"schema_version": 1, "seq": 21, "ts": "2026-12-02T09:02:10+00:00", "track": "T1", "source": "run", "type": "finished", "message": "results and report passed the provenance and citation checks"}
+{"schema_version": 1, "seq": 22, "ts": "2026-12-02T09:02:11+00:00", "track": "T1", "source": "agent", "type": "result", "message": "agent finished"}
+{"schema_version": 1, "seq": 23, "ts": "2026-12-02T09:02:12+00:00", "track": "T1", "source": "run", "type": "track", "message": "T1: agent exited"}
+{"schema_version": 1, "seq": 24, "ts": "2026-12-02T09:02:15+00:00", "track": "T1", "source": "run", "type": "track", "message": "T1 ended: done"}
+{"schema_version": 1, "seq": 25, "ts": "2026-12-02T09:02:15+00:00", "track": "T2", "source": "run", "type": "experiment", "message": "J1002 GPU job done (exit 0)", "experiment_id": "E2", "job_id": "J1002", "status": "done", "gpu_seconds": 30.0}
+{"schema_version": 1, "seq": 26, "ts": "2026-12-02T09:02:16+00:00", "track": "T2", "source": "run", "type": "metric", "message": "max_abs_x_seed1 0.9 vs 1.7", "name": "max_abs_x_seed1", "experiment_id": "E2", "job_id": "J1002", "value": 0.9}
+{"schema_version": 1, "seq": 27, "ts": "2026-12-02T09:02:20+00:00", "track": "T2", "source": "run", "type": "finished", "message": "results and report passed the provenance and citation checks"}
+{"schema_version": 1, "seq": 28, "ts": "2026-12-02T09:02:21+00:00", "track": "T2", "source": "agent", "type": "result", "message": "agent finished"}
+{"schema_version": 1, "seq": 29, "ts": "2026-12-02T09:02:22+00:00", "track": "T2", "source": "run", "type": "track", "message": "T2: agent exited"}
+{"schema_version": 1, "seq": 30, "ts": "2026-12-02T09:02:25+00:00", "track": "T2", "source": "run", "type": "track", "message": "T2 ended: done"}
+{"schema_version": 1, "seq": 31, "ts": "2026-12-02T09:02:30+00:00", "track": null, "source": "run", "type": "done", "message": "The run ended."}

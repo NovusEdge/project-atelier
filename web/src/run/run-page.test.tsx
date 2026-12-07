@@ -22,7 +22,14 @@ function render(bundle: Bundle, events: RunEvent[], at: Moment): string {
     setSpeed() {},
   };
   return renderToStaticMarkup(
-    <RunPage bundle={bundle} tl={tl} view={viewAt(bundle, events, tl, t)} replay={replay} />,
+    <RunPage
+      runKey={bundle.id}
+      bundle={bundle}
+      tl={tl}
+      view={viewAt(bundle, events, tl, t)}
+      replay={replay}
+      network={null}
+    />,
   );
 }
 
@@ -110,15 +117,26 @@ describe("run page", () => {
     const { bundle } = fixtureEnding("-example-test");
     const html = page(bundle.id, atEnd);
     expect(html).toContain("H1: success_rate in E1, higher is better, against untuned");
+    expect(html).toContain(
+      "3 seeds · supported at a mean gain of 1 or more, every seed improving; refuted at 0.5 or less",
+    );
     expect(html).toContain("Rules frozen at approval, sha256");
     // Every verdict carries the label, so none is passed off as the agent's own reading.
     expect(html.match(/computed from the pass rules/g)).toHaveLength(bundle.verdicts.length);
   });
 
+  it("shows a metric token in a report as the value the run recorded", () => {
+    const { bundle } = fixtureEnding("-example-test");
+    const html = page(bundle.id, atEnd);
+    expect(html).toContain('<a href="#cite-E1:success_rate_seed1">0.99996</a>');
+    expect(html).not.toContain(">E1:success_rate_seed1</a>");
+  });
+
   it("does not show a metric just under its threshold as having reached it", () => {
     const { bundle } = fixtureEnding("-example-test");
-    expect(bundle.metrics.find((m) => m.id === "E1:success_rate")?.value).toBe(0.99996);
-    const row = page(bundle.id, atEnd).match(/id="cite-E1:success_rate".*?<\/div>/)?.[0] ?? "";
+    expect(bundle.metrics.find((m) => m.id === "E1:success_rate_seed1")?.value).toBe(0.99996);
+    const row =
+      page(bundle.id, atEnd).match(/id="cite-E1:success_rate_seed1".*?<\/div>/)?.[0] ?? "";
     expect(row).toContain(">0.99996<");
     expect(row).not.toContain(">1<");
   });

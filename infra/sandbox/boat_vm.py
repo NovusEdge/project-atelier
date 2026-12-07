@@ -29,18 +29,22 @@ def client() -> httpx.Client:
                         timeout=httpx.Timeout(60, read=900))
 
 
-def create(ttl: int) -> str:
+def create(ttl: int, size: str = "default", from_: str | None = None) -> str:
+    payload = {"ttlSeconds": ttl, "type": size, "noEnv": True,
+               "labels": {"purpose": "atelier-sandbox-image"}}
+    if from_:
+        payload["from"] = from_
     with client() as c:
-        r = c.post("/sandboxes", json={"ttlSeconds": ttl, "labels": {"purpose": "atelier-sandbox-image"}})
+        r = c.post("/sandboxes", json=payload)
         r.raise_for_status()
         sid = r.json()["sandbox"]["id"]
-        deadline = time.monotonic() + 120
+        deadline = time.monotonic() + 300
         while time.monotonic() < deadline:
             state = c.get(f"/sandboxes/{sid}").json()["sandbox"]["state"]
             if state in ("ready", "idle", "running"):
                 return sid
             time.sleep(2)
-        raise TimeoutError(f"{sid} not ready after 120 s")
+        raise TimeoutError(f"{sid} not ready after 300 s")
 
 
 def exec_(sid: str, command: str, timeout: int, user: str, stdin: str | None = None) -> int:

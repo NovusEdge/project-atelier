@@ -10,6 +10,5 @@ Atelier is under construction and has no released version. Fixes go to `main`.
 
 These are in the README, so they need no report:
 
-- The API has no login of its own.
-- The API passes its Anthropic key into the sandbox it starts. The model gateway that removes this is not built yet.
+- The API's one login is the owner's, and its password is set by the operator.
 - A GPU job runs in Docker on the GPU box, which amounts to root on that machine.

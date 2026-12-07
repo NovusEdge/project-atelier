@@ -1,140 +1,163 @@
 import re
-import secrets
 from datetime import UTC, datetime
-from uuid import uuid4
 
-from dbos import DBOS, SetWorkflowID
 from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import Response
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import fixtures, graph
+from app import approvals, lead, plans
 from app.clients import boat
 from app.config import get_settings
 from app.db import get_engine
-from app.models import EventRow, MediaRow, ProjectRow, RunRow
+from app.models import (
+    BoardRow,
+    DecisionRow,
+    EventRow,
+    MediaRow,
+    RequestRow,
+    RunRow,
+    TrackRow,
+    VmRow,
+    aware,
+)
 from app.schemas import (
+    DecisionOut,
     DesktopOut,
     Event,
-    Graph,
-    NewProject,
-    Plan,
-    Project,
-    ProjectSummary,
-    Run,
+    PostOut,
+    RequestAnswer,
+    RequestOut,
+    RunDetail,
     RunExperiment,
+    RunSummary,
+    SessionOut,
+    TrackOut,
+    VmOut,
 )
-from app.workflows import prepare_project, run_project
-
-# Two runs share the one GPU box and the Boat account.
-MAX_CONCURRENT_RUNS = 2
 
 router = APIRouter(prefix="/api")
 
 
-def _fixtures() -> bool:
-    return get_settings().serve_fixtures
+def _run(s: Session, run_id: str) -> RunRow:
+    run = s.get(RunRow, run_id)
+    if run is None:
+        raise HTTPException(404, f"no run {run_id}")
+    return run
 
 
-def _not_built() -> HTTPException:
-    return HTTPException(501, "not built yet; run with SERVE_FIXTURES=true")
+def _compute(s: Session, run_id: str) -> dict:
+    vms = s.scalars(select(VmRow).where(VmRow.run_id == run_id).order_by(VmRow.id))
+    rows = s.scalars(select(TrackRow).where(TrackRow.run_id == run_id).order_by(TrackRow.id))
+    decisions = s.scalars(
+        select(DecisionRow).where(DecisionRow.run_id == run_id).order_by(DecisionRow.id)
+    )
+    return {
+        "vms": [VmOut.model_validate(v, from_attributes=True) for v in vms],
+        "tracks": [TrackOut.model_validate(t, from_attributes=True) for t in rows],
+        "decisions": [
+            DecisionOut(
+                id=d.id,
+                at=d.at,
+                tool=d.tool,
+                reason=d.reason,
+                track=d.detail.get("track"),
+                vm=d.detail.get("vm"),
+                gpu_shares=d.detail.get("shares"),
+            )
+            for d in decisions
+        ],
+        "board": [
+            PostOut(
+                id=f"B{p.id}",
+                at=p.at,
+                track=p.track,
+                kind=p.kind,
+                text=p.text,
+                to=p.to,
+                name=p.name,
+                answer=p.answer,
+            )
+            for p in s.scalars(
+                select(BoardRow).where(BoardRow.run_id == run_id).order_by(BoardRow.id)
+            )
+        ],
+        "requests": [
+            RequestOut(
+                id=r.id,
+                asked_at=r.asked_at,
+                kind=r.kind,
+                what=approvals.describe(r),
+                reason=r.reason,
+                status=r.status,
+            )
+            for r in s.scalars(
+                select(RequestRow).where(RequestRow.run_id == run_id).order_by(RequestRow.id)
+            )
+        ],
+    }
 
 
-def _fixture(project_id: str) -> Project:
-    if project_id not in fixtures.PROJECTS:
-        raise HTTPException(404, f"no project {project_id}")
-    return fixtures.PROJECTS[project_id]
-
-
-def _row(s: Session, project_id: str) -> ProjectRow:
-    row = s.get(ProjectRow, project_id)
-    if row is None:
-        raise HTTPException(404, f"no project {project_id}")
-    return row
-
-
-def _project_out(s: Session, row: ProjectRow) -> Project:
-    st = get_settings()
-    run = s.scalar(select(RunRow).where(RunRow.project_id == row.id))
-    run_out = None
-    if run is not None:
-        last = run.last_event_at or run.started_at
-        if last.tzinfo is None:  # SQLite drops the zone
-            last = last.replace(tzinfo=UTC)
-        run_out = Run(
-            status=run.status,
-            started_at=run.started_at,
-            ended_at=run.ended_at,
-            last_event_at=run.last_event_at,
-            stalled=run.status == "running"
-            and (datetime.now(UTC) - last).total_seconds() > st.stall_seconds,
-            gpu_seconds=run.gpu_seconds,
-            gpu_budget_seconds=run.gpu_budget_seconds,
-            experiments=[RunExperiment.model_validate(x) for x in (run.experiments or [])],
-        )
-    return Project(
-        id=row.id,
-        question=row.question,
-        status=row.status,
-        created_at=row.created_at,
-        failure=row.failure,
-        sources=row.sources or [],
-        plan=row.plan,
-        run=run_out,
-        findings=row.findings,
+def run_detail(s: Session, run: RunRow) -> RunDetail:
+    last = aware(run.last_event_at or run.started_at)
+    return RunDetail(
+        id=run.id,
+        project_id=run.project_id,
+        session_id=run.session_id,
+        question=run.question,
+        plan=run.plan,
+        failure=run.failure,
+        findings=run.findings,
+        status=run.status,
+        started_at=run.started_at,
+        ended_at=run.ended_at,
+        last_event_at=run.last_event_at,
+        stalled=run.status == "running"
+        and (datetime.now(UTC) - last).total_seconds() > get_settings().stall_seconds,
+        gpu_seconds=run.gpu_seconds,
+        gpu_budget_seconds=run.gpu_budget_seconds,
+        experiments=[RunExperiment.model_validate(x) for x in (run.experiments or [])],
+        **_compute(s, run.id),
     )
 
 
-async def start_prepare(project_id: str, question: str) -> None:
-    if not get_settings().dbos_enabled:
-        return
-    with SetWorkflowID(f"prepare-{project_id}"):
-        await DBOS.start_workflow_async(prepare_project, project_id, question)
+def run_summary(run: RunRow) -> RunSummary:
+    return RunSummary(
+        id=run.id,
+        session_id=run.session_id,
+        question=run.question,
+        kind=run.plan.get("kind", "explore"),
+        status=run.status,
+        started_at=run.started_at,
+        ended_at=run.ended_at,
+    )
 
 
-@router.post("/projects", status_code=201)
-async def create_project(body: NewProject) -> Project:
-    if _fixtures():
-        return fixtures.PROJECTS["fx-mapping"].model_copy(update={"question": body.question})
-    pid = uuid4().hex[:12]
+@router.get("/runs/{run_id}")
+def get_run(run_id: str) -> RunDetail:
     with Session(get_engine()) as s:
-        row = ProjectRow(id=pid, question=body.question.strip(), status="mapping", sources=[])
-        s.add(row)
-        s.commit()
-        out = _project_out(s, row)
-    await start_prepare(pid, out.question)
-    return out
-
-
-@router.get("/projects")
-def list_projects() -> list[ProjectSummary]:
-    if _fixtures():
-        return [ProjectSummary.model_validate(p.model_dump()) for p in fixtures.PROJECTS.values()]
-    with Session(get_engine()) as s:
-        rows = s.scalars(select(ProjectRow).order_by(ProjectRow.created_at.desc()))
-        return [ProjectSummary.model_validate(r, from_attributes=True) for r in rows]
+        return run_detail(s, _run(s, run_id))
 
 
 @router.get(
-    "/projects/{project_id}/media/{experiment_id}/{name}",
+    "/runs/{run_id}/media/{experiment_id}/{name}",
     response_class=Response,
     responses={200: {"content": {"video/mp4": {}}}, 206: {"content": {"video/mp4": {}}}},
 )
 def get_media(
-    project_id: str, experiment_id: str, name: str, range: str | None = Header(None)
+    run_id: str, experiment_id: str, name: str, range: str | None = Header(None)
 ) -> Response:
     """A video the run rendered. Answers byte ranges, which browsers use to seek in <video>."""
     with Session(get_engine()) as s:
         data = s.scalar(
             select(MediaRow.content).where(
-                MediaRow.project_id == project_id,
+                MediaRow.run_id == run_id,
                 MediaRow.experiment_id == experiment_id,
                 MediaRow.name == name,
             )
         )
     if data is None:
-        raise HTTPException(404, f"no video {experiment_id}/{name} in project {project_id}")
+        raise HTTPException(404, f"no video {experiment_id}/{name} in run {run_id}")
     headers = {"Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600"}
     m = re.fullmatch(r"bytes=(\d*)-(\d*)", range or "")
     if not m or not (m[1] or m[2]):
@@ -148,65 +171,13 @@ def get_media(
     return Response(data[start : end + 1], 206, media_type="video/mp4", headers=headers)
 
 
-@router.get("/projects/{project_id}")
-def get_project(project_id: str) -> Project:
-    if _fixtures():
-        return _fixture(project_id)
+@router.get("/runs/{run_id}/events")
+def list_events(run_id: str, after: int = 0) -> list[Event]:
     with Session(get_engine()) as s:
-        return _project_out(s, _row(s, project_id))
-
-
-@router.post("/projects/{project_id}/approve")
-async def approve_project(project_id: str) -> Project:
-    if _fixtures():
-        return _fixture(project_id).model_copy(
-            update={"status": "running", "run": fixtures.RUN_RUNNING}
-        )
-    st = get_settings()
-    with Session(get_engine()) as s:
-        row = _row(s, project_id)
-        if row.status in ("running", "done"):
-            return _project_out(s, row)  # a second approve, e.g. a double click
-        if row.status != "planned" or not row.plan:
-            raise HTTPException(409, f"project is {row.status}, not planned")
-        running = s.scalar(
-            select(func.count())
-            .select_from(RunRow)
-            .where(RunRow.status.in_(("starting", "running")))
-        )
-        if running >= MAX_CONCURRENT_RUNS:
-            raise HTTPException(409, f"{running} runs are in progress; try again when one ends")
-        plan = Plan.model_validate(row.plan)
-        run_id = uuid4().hex[:12]
-        s.add(
-            RunRow(
-                id=run_id,
-                project_id=row.id,
-                status="starting",
-                gpu_budget_seconds=plan.limits.gpu_budget_seconds,
-                web_token=secrets.token_hex(24),
-            )
-        )
-        row.status = "running"
-        s.commit()
-        out = _project_out(s, row)
-    if st.dbos_enabled:
-        with SetWorkflowID(f"run-{run_id}"):
-            await DBOS.start_workflow_async(run_project, run_id)
-    return out
-
-
-@router.get("/projects/{project_id}/events")
-def list_events(project_id: str, after: int = 0) -> list[Event]:
-    if _fixtures():
-        _fixture(project_id)
-        return [e for e in fixtures.EVENTS if e.seq > after]
-    with Session(get_engine()) as s:
-        _row(s, project_id)
+        _run(s, run_id)
         rows = s.scalars(
             select(EventRow)
-            .join(RunRow, RunRow.id == EventRow.run_id)
-            .where(RunRow.project_id == project_id, EventRow.id > after)
+            .where(EventRow.run_id == run_id, EventRow.id > after)
             .order_by(EventRow.id)
             .limit(500)
         )
@@ -218,6 +189,7 @@ def list_events(project_id: str, after: int = 0) -> list[Event]:
                     seq=r.id,
                     ts=r.ts,
                     source=r.source,
+                    track=r.track,
                     type=str(p.get("type", "")),
                     message=str(p.get("message") or p.get("text") or p.get("type", "")),
                     experiment_id=p.get("experiment_id"),
@@ -230,35 +202,56 @@ def list_events(project_id: str, after: int = 0) -> list[Event]:
         return out
 
 
-@router.get("/projects/{project_id}/graph")
-def get_graph(project_id: str) -> Graph:
-    """The project as a graph: sources, hypotheses, the sandbox, experiments, GPU jobs and saved
-    models, with a recorded-data summary for every training run and every sandbox."""
-    if _fixtures():
-        project = _fixture(project_id)
-        events = [e.model_dump(mode="json") for e in fixtures.EVENTS] if project.run else []
-        return graph.build(project, events, [])
+@router.get("/runs/{run_id}/desktop")
+async def get_desktop(run_id: str) -> DesktopOut:
     with Session(get_engine()) as s:
-        project = _project_out(s, _row(s, project_id))
-        run = s.scalar(select(RunRow).where(RunRow.project_id == project_id))
-        if run is None:
-            return graph.build(project, [], [])
-        rows = s.scalars(select(EventRow).where(EventRow.run_id == run.id).order_by(EventRow.id))
-        events = [{**r.payload, "ts": r.ts} for r in rows]
-        found = graph.read_artifacts(get_settings().artifacts_dir, run.id)
-        return graph.build(project, events, found, web_calls=run.web_calls)
-
-
-@router.get("/projects/{project_id}/desktop")
-async def get_desktop(project_id: str) -> DesktopOut:
-    if _fixtures():
-        _fixture(project_id)
-        return DesktopOut(url="about:blank")
-    with Session(get_engine()) as s:
-        _row(s, project_id)
-        run = s.scalar(select(RunRow).where(RunRow.project_id == project_id))
-        sid = run.sandbox_id if run and run.status in ("starting", "running") else None
+        run = _run(s, run_id)
+        sid = None
+        if run.status in ("starting", "running"):
+            sid = s.scalar(
+                select(VmRow.sandbox_id)
+                .where(VmRow.run_id == run_id, VmRow.state == "open")
+                .order_by(VmRow.id)
+                .limit(1)
+            )
     url = await boat.desktop_url(sid) if sid else None
     if not url:
-        raise HTTPException(404, "no live desktop for this project")
+        raise HTTPException(404, "no live desktop for this run")
     return DesktopOut(url=url)
+
+
+@router.post("/runs/{run_id}/test", status_code=201)
+async def start_test(run_id: str) -> SessionOut:
+    """A test plan in the run's session, drafted from what this explore run measured. It waits
+    for approval like any plan."""
+    from app.projects import add_event, open_session, session_out  # projects imports routes
+
+    with Session(get_engine()) as s:
+        run = _run(s, run_id)
+        session = open_session(s, run.session_id)
+        session_id = session.id
+        try:
+            row = plans.test_from(s, run)
+        except plans.PlanProblems as e:
+            raise HTTPException(409, str(e)) from e
+        add_event(
+            s,
+            session.id,
+            f"The owner asked for a test run of run {run_id}. Plan version {row.version} has "
+            "pass rules drafted from its metrics. Check them against the reading list and propose "
+            "a better version if they need one.",
+        )
+        s.commit()
+    await lead.start(session_id)
+    with Session(get_engine()) as s:
+        return session_out(s, open_session(s, session_id))
+
+
+@router.post("/runs/{run_id}/requests/{request_id}")
+async def answer_request(run_id: str, request_id: int, body: RequestAnswer) -> RunDetail:
+    """The owner's answer to something the lead asked for beyond the approved plan or the run's
+    limits."""
+    session_id = approvals.answer(run_id, request_id, body.approve)
+    await lead.start(session_id)
+    with Session(get_engine()) as s:
+        return run_detail(s, s.get(RunRow, run_id))

@@ -3,6 +3,7 @@
 export type Time = string;
 export type TimeOrNull = null | Time;
 export type Sha256 = string;
+export type Did = string;
 
 export interface AtelierRunBundleVersion1 {
   schema_version: 1;
@@ -41,6 +42,12 @@ export interface AtelierRunBundleVersion1 {
   samples: Sample[];
   usage: Usage;
   media: Media[];
+  license: string | null;
+  node: null | Did;
+  fork_of: null | StrongRef;
+  reproduces: null | StrongRef;
+  reproduction: null | Reproduction;
+  code: CodeFile[];
 }
 export interface Source {
   id: string;
@@ -177,6 +184,26 @@ export interface Media {
   sha256: Sha256;
   bytes: number;
   job_id: string | null;
+}
+export interface StrongRef {
+  uri: string;
+  cid: string;
+}
+export interface Reproduction {
+  kind: "rerun" | "replicate";
+  outcome: "reproduced" | "partial" | "not_reproduced" | "inconclusive";
+  metrics: {
+    metric: string;
+    original: number;
+    reproduced: number | null;
+    tolerance: number;
+    within: boolean;
+  }[];
+}
+export interface CodeFile {
+  path: string;
+  sha256: Sha256;
+  bytes: number;
 }
 export interface AtelierRunEventVersion1 {
   schema_version: 1;

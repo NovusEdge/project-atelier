@@ -1,6 +1,6 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { linkCites } from "../bundle/cites";
+import { remarkCites } from "../bundle/cites";
 import { safeUrl } from "../bundle/load";
 
 /**
@@ -9,11 +9,11 @@ import { safeUrl } from "../bundle/load";
  * text because loading it would tell its host who is reading, and a link is kept only when it
  * points inside this page or is http or https.
  */
-export function Markdown({ text, known }: { text: string; known: ReadonlySet<string> }) {
+export function Markdown({ text, known }: { text: string; known: ReadonlyMap<string, string> }) {
   return (
     <div className="prose">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[remarkGfm, remarkCites(known)]}
         components={{
           img: ({ alt }) => <span>{alt}</span>,
           a: ({ href, children }) => {
@@ -28,7 +28,7 @@ export function Markdown({ text, known }: { text: string; known: ReadonlySet<str
           },
         }}
       >
-        {linkCites(text, known)}
+        {text}
       </ReactMarkdown>
     </div>
   );

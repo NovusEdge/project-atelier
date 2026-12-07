@@ -1,0 +1,6 @@
+# The registry. It serves the web app, the OAuth client's metadata, the mirror and its own API;
+# while it is down this site answers 502.
+{$APPVIEW_ADDRESS} {
+	encode zstd gzip
+	reverse_proxy registry:8000
+}

@@ -61,7 +61,7 @@
   "limits": {
    "gpu_budget_seconds": 600,
    "cpu_job_seconds": 600,
-   "jobs_per_experiment": 4,
+   "jobs_per_experiment": 3,
    "identical_failures": 2,
    "agent_turns": 60,
    "wall_clock_seconds": 1500,
@@ -136,5 +136,11 @@
   "tokens_out": null,
   "wall_seconds": 37.0
  },
- "media": []
+ "media": [],
+ "license": null,
+ "node": null,
+ "fork_of": null,
+ "reproduces": null,
+ "reproduction": null,
+ "code": []
 }

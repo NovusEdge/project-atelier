@@ -10,43 +10,154 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as RunIdRouteImport } from './routes/run.$id'
+import { Route as NodesRouteImport } from './routes/nodes'
+import { Route as SignInRouteImport } from './routes/sign-in'
+import { Route as OauthCallbackRouteImport } from './routes/oauth.callback'
+import { Route as ProjectsIndexRouteImport } from './routes/projects.index'
+import { Route as ProjectsIdRouteImport } from './routes/projects.$id'
+import { Route as PublishIndexRouteImport } from './routes/publish.index'
+import { Route as PublishIdRouteImport } from './routes/publish.$id'
+import { Route as RunSplatRouteImport } from './routes/run.$'
+import { Route as SessionsIdRouteImport } from './routes/sessions.$id'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const RunIdRoute = RunIdRouteImport.update({
-  id: '/run/$id',
-  path: '/run/$id',
+const NodesRoute = NodesRouteImport.update({
+  id: '/nodes',
+  path: '/nodes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignInRoute = SignInRouteImport.update({
+  id: '/sign-in',
+  path: '/sign-in',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OauthCallbackRoute = OauthCallbackRouteImport.update({
+  id: '/oauth/callback',
+  path: '/oauth/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProjectsIndexRoute = ProjectsIndexRouteImport.update({
+  id: '/projects/',
+  path: '/projects/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProjectsIdRoute = ProjectsIdRouteImport.update({
+  id: '/projects/$id',
+  path: '/projects/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PublishIndexRoute = PublishIndexRouteImport.update({
+  id: '/publish/',
+  path: '/publish/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PublishIdRoute = PublishIdRouteImport.update({
+  id: '/publish/$id',
+  path: '/publish/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RunSplatRoute = RunSplatRouteImport.update({
+  id: '/run/$',
+  path: '/run/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SessionsIdRoute = SessionsIdRouteImport.update({
+  id: '/sessions/$id',
+  path: '/sessions/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/run/$id': typeof RunIdRoute
+  '/nodes': typeof NodesRoute
+  '/sign-in': typeof SignInRoute
+  '/oauth/callback': typeof OauthCallbackRoute
+  '/projects/$id': typeof ProjectsIdRoute
+  '/publish/$id': typeof PublishIdRoute
+  '/run/$': typeof RunSplatRoute
+  '/sessions/$id': typeof SessionsIdRoute
+  '/projects/': typeof ProjectsIndexRoute
+  '/publish/': typeof PublishIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/run/$id': typeof RunIdRoute
+  '/nodes': typeof NodesRoute
+  '/sign-in': typeof SignInRoute
+  '/oauth/callback': typeof OauthCallbackRoute
+  '/projects/$id': typeof ProjectsIdRoute
+  '/publish/$id': typeof PublishIdRoute
+  '/run/$': typeof RunSplatRoute
+  '/sessions/$id': typeof SessionsIdRoute
+  '/projects': typeof ProjectsIndexRoute
+  '/publish': typeof PublishIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/run/$id': typeof RunIdRoute
+  '/nodes': typeof NodesRoute
+  '/sign-in': typeof SignInRoute
+  '/oauth/callback': typeof OauthCallbackRoute
+  '/projects/$id': typeof ProjectsIdRoute
+  '/publish/$id': typeof PublishIdRoute
+  '/run/$': typeof RunSplatRoute
+  '/sessions/$id': typeof SessionsIdRoute
+  '/projects/': typeof ProjectsIndexRoute
+  '/publish/': typeof PublishIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/run/$id'
+  fullPaths:
+    | '/'
+    | '/nodes'
+    | '/sign-in'
+    | '/oauth/callback'
+    | '/projects/$id'
+    | '/publish/$id'
+    | '/run/$'
+    | '/sessions/$id'
+    | '/projects/'
+    | '/publish/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/run/$id'
-  id: '__root__' | '/' | '/run/$id'
+  to:
+    | '/'
+    | '/nodes'
+    | '/sign-in'
+    | '/oauth/callback'
+    | '/projects/$id'
+    | '/publish/$id'
+    | '/run/$'
+    | '/sessions/$id'
+    | '/projects'
+    | '/publish'
+  id:
+    | '__root__'
+    | '/'
+    | '/nodes'
+    | '/sign-in'
+    | '/oauth/callback'
+    | '/projects/$id'
+    | '/publish/$id'
+    | '/run/$'
+    | '/sessions/$id'
+    | '/projects/'
+    | '/publish/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  RunIdRoute: typeof RunIdRoute
+  NodesRoute: typeof NodesRoute
+  SignInRoute: typeof SignInRoute
+  OauthCallbackRoute: typeof OauthCallbackRoute
+  ProjectsIdRoute: typeof ProjectsIdRoute
+  PublishIdRoute: typeof PublishIdRoute
+  RunSplatRoute: typeof RunSplatRoute
+  SessionsIdRoute: typeof SessionsIdRoute
+  ProjectsIndexRoute: typeof ProjectsIndexRoute
+  PublishIndexRoute: typeof PublishIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -58,11 +169,67 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/run/$id': {
-      id: '/run/$id'
-      path: '/run/$id'
-      fullPath: '/run/$id'
-      preLoaderRoute: typeof RunIdRouteImport
+    '/nodes': {
+      id: '/nodes'
+      path: '/nodes'
+      fullPath: '/nodes'
+      preLoaderRoute: typeof NodesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sign-in': {
+      id: '/sign-in'
+      path: '/sign-in'
+      fullPath: '/sign-in'
+      preLoaderRoute: typeof SignInRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/callback': {
+      id: '/oauth/callback'
+      path: '/oauth/callback'
+      fullPath: '/oauth/callback'
+      preLoaderRoute: typeof OauthCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/projects/': {
+      id: '/projects/'
+      path: '/projects'
+      fullPath: '/projects/'
+      preLoaderRoute: typeof ProjectsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/projects/$id': {
+      id: '/projects/$id'
+      path: '/projects/$id'
+      fullPath: '/projects/$id'
+      preLoaderRoute: typeof ProjectsIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/publish/': {
+      id: '/publish/'
+      path: '/publish'
+      fullPath: '/publish/'
+      preLoaderRoute: typeof PublishIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/publish/$id': {
+      id: '/publish/$id'
+      path: '/publish/$id'
+      fullPath: '/publish/$id'
+      preLoaderRoute: typeof PublishIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/run/$': {
+      id: '/run/$'
+      path: '/run/$'
+      fullPath: '/run/$'
+      preLoaderRoute: typeof RunSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sessions/$id': {
+      id: '/sessions/$id'
+      path: '/sessions/$id'
+      fullPath: '/sessions/$id'
+      preLoaderRoute: typeof SessionsIdRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -70,7 +237,15 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  RunIdRoute: RunIdRoute,
+  NodesRoute: NodesRoute,
+  SignInRoute: SignInRoute,
+  OauthCallbackRoute: OauthCallbackRoute,
+  ProjectsIdRoute: ProjectsIdRoute,
+  PublishIdRoute: PublishIdRoute,
+  RunSplatRoute: RunSplatRoute,
+  SessionsIdRoute: SessionsIdRoute,
+  ProjectsIndexRoute: ProjectsIndexRoute,
+  PublishIndexRoute: PublishIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

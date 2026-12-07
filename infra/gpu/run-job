@@ -1,30 +1,35 @@
 #!/usr/bin/env python3
 """SSH forced command on the GPU box. The VM's key can run these verbs and nothing else:
 
-  run RUN EXP TIMEOUT -- CMD...   a job on every GPU of one node (the single-track path)
   job TOKEN -- CMD...             a job on the token's number of GPU shares; runs alongside other jobs
-  fetch RUN EXP                   tar of the experiment's out/ directory
-  put RUN NAME                    stdin tar becomes /data/shared/RUN/NAME, a dataset other tracks can read
-  get RUN NAME                    tar of the dataset /data/shared/RUN/NAME (exit 5 if there is none)
+  fetch TOKEN                     tar of the token's experiment's out/ directory
+  put TOKEN                       stdin tar becomes /data/shared/RUN/NAME, the token's dataset
+  get TOKEN                       tar of the token's dataset (exit 5 if there is none)
   queue                           the ph jobs Slurm holds, one JSON line each
+  doctor                          whether this box may take jobs, as doctor.py's JSON line
+  status                          {"jobs": running job containers, "idle_seconds": since the last job or copy}
 
 Slurm places and queues every GPU job (infra/gpu/slurm-setup.sh on one box, Verda's Slurm image on a
 cluster). A share is a quarter GPU, a Slurm shard: 1-3 shares pack onto one GPU, 4 is a whole GPU, and a
 job bigger than a node takes whole nodes (--exclusive), one task per node. run-job blocks in srun while
 the job waits for room, streams its output, and returns its exit code.
 
+`job` is refused with exit 6 until doctor.py has passed on this box. The API reads
+`status` every minute: it keeps the box's idle clock and deletes the box when it is quiet.
+
 Installed at /opt/ph/run-job, with this line in ph's authorized_keys:
     command="/opt/ph/run-job",no-port-forwarding,no-pty,no-agent-forwarding <key>
 The ph user must be in the docker group.
 
-A job token is `<payload>.<sig>`: payload is base64url JSON {"job", "run", "exp", "shares": int,
-"timeout": int, "exp_at": unix seconds}; sig is base64url HMAC-SHA256 of the payload string under the secret in
-PH_JOB_SECRET_FILE (default /opt/ph/job.secret). The API mints tokens with the same secret.
+Tokens are jobtoken.py's, signed with the secret in PH_JOB_SECRET_FILE (default /opt/ph/job.secret),
+which the API sends at setup. A job token names its track and the most GPU shares the track's jobs
+may hold at once (its cap); run-job counts the shares of the track's running jobs and refuses a job
+that would pass the cap, so a track cannot take the box from the others by sending many jobs. A
+refusal prints "run-job: refused: <why>" on stderr: exit 3 for a token, 6 before doctor has passed,
+7 when the track's shares are held.
 """
 
-import base64
-import hashlib
-import hmac
+import fcntl
 import json
 import os
 import pathlib
@@ -37,8 +42,13 @@ import sys
 import tarfile
 import time
 
-IMAGE = os.environ.get("PH_IMAGE", "halo:hopper-1.3.0")
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import images  # noqa: E402 - beside run-job on the box; setup.sh installs both
+import jobtoken  # noqa: E402
+
+IMAGE = os.environ.get("PH_IMAGE") or images.tag("halo", images.manifest()["images"]["halo"])
 DATA = pathlib.Path(os.environ.get("PH_DATA", "/data"))
+RUN_DIR = pathlib.Path(os.environ.get("PH_RUN_DIR", "/run/ph"))  # tmpfs: a new box starts without a doctor pass
 SECRET_FILE = pathlib.Path(os.environ.get("PH_JOB_SECRET_FILE", "/opt/ph/job.secret"))
 GPU_COUNT_FILE = pathlib.Path(os.environ.get("PH_GPU_COUNT_FILE", "/opt/ph/gpu_count"))  # GPUs per node
 NODES_FILE = pathlib.Path(os.environ.get("PH_NODES_FILE", "/opt/ph/nodes"))
@@ -47,8 +57,7 @@ DOCKER = os.environ.get("PH_DOCKER", "docker")
 SHARDS_PER_GPU = 4
 PUT_CAP_BYTES = int(os.environ.get("PH_PUT_CAP_BYTES", str(200 * 1024 * 1024)))
 MAX_JOB_TIMEOUT = 3600
-SAFE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-USAGE = "usage: run RUN EXP TIMEOUT -- CMD... | job TOKEN -- CMD... | fetch RUN EXP | put RUN NAME | get RUN NAME | queue"
+USAGE = "usage: job TOKEN -- CMD... | fetch TOKEN | put TOKEN | get TOKEN | queue | doctor | status"
 QUIET = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
 
 
@@ -60,21 +69,13 @@ def _parse(raw: str):
     if not args:
         return None
     verb = args[0]
-    if verb == "queue":
+    if verb in ("queue", "doctor", "status"):
         return args if len(args) == 1 else None
     if verb == "job":
         return args if len(args) >= 4 and args[2] == "--" else None
-    if len(args) < 3 or verb not in ("run", "fetch", "put", "get") or not (SAFE.match(args[1]) and SAFE.match(args[2])):
-        return None
-    if verb == "run" and not (len(args) >= 6 and args[3].isdigit() and args[4] == "--"):
-        return None
-    if verb in ("fetch", "put", "get") and len(args) != 3:
-        return None
-    return args
-
-
-def _b64d(s: str) -> bytes:
-    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+    if verb in ("fetch", "put", "get"):
+        return args if len(args) == 2 else None
+    return None
 
 
 def _read_int(env: str, path: pathlib.Path, default: int | None) -> int | None:
@@ -108,34 +109,69 @@ def placement(shares: int) -> list[str] | None:
     return [f"--nodes={nodes}", "--ntasks-per-node=1", "--exclusive"]
 
 
+def _secret() -> bytes:
+    try:
+        return SECRET_FILE.read_bytes().strip()
+    except OSError:
+        return b""
+
+
+def _count(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 1
+
+
 def verify_token(token: str, now: float | None = None) -> dict | None:
-    """The token's claims if its signature, expiry and fields are valid, else None."""
-    try:
-        payload_b64, sig_b64 = token.split(".")
-        secret = SECRET_FILE.read_bytes().strip()
-    except (ValueError, OSError):
+    """A job token's claims if it is signed, unexpired and asks for a job this box can place within
+    the track's cap, else None."""
+    claims = jobtoken.verify(_secret(), token, "job", now)
+    if claims is None:
         return None
-    if not secret:
+    shares, cap, timeout = claims.get("shares"), claims.get("cap"), claims.get("timeout")
+    if placement(shares) is None or not _count(cap) or shares > cap:
         return None
-    want = hmac.new(secret, payload_b64.encode(), hashlib.sha256).digest()
-    try:
-        if not hmac.compare_digest(want, _b64d(sig_b64)):
-            return None
-        claims = json.loads(_b64d(payload_b64))
-    except (ValueError, json.JSONDecodeError):
-        return None
-    try:
-        ids_ok = all(isinstance(claims[k], str) and SAFE.match(claims[k]) for k in ("job", "run", "exp"))
-        shares, timeout, exp_at = claims["shares"], claims["timeout"], claims["exp_at"]
-    except (KeyError, TypeError):
-        return None
-    if not ids_ok or placement(shares) is None:
-        return None
-    if not (isinstance(timeout, int) and 0 < timeout <= MAX_JOB_TIMEOUT and isinstance(exp_at, (int, float))):
-        return None
-    if (time.time() if now is None else now) > exp_at:
+    if not (_count(timeout) and timeout <= MAX_JOB_TIMEOUT):
         return None
     return claims
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _hold(claims: dict) -> tuple[pathlib.Path | None, int]:
+    """Records the job's shares under its track while its run-job process lives, or returns None
+    and the shares the track's jobs hold when this job would pass the cap. A record whose process
+    is gone (a job killed hard) holds nothing and is removed.
+    ponytail: a pid the kernel has given to a new process keeps its dead job's shares until that
+    process ends; a start time beside the pid fixes it if it ever bites."""
+    d = RUN_DIR / "tracks" / f"{claims['run']}-{claims['track']}"
+    d.mkdir(parents=True, exist_ok=True)
+    with open(d / ".lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        held = 0
+        for record in d.iterdir():
+            if record.name.startswith("."):
+                continue
+            try:
+                pid, shares = (int(x) for x in record.read_text().split())
+            except ValueError:  # run-job died between truncating and writing it
+                pid, shares = 0, 0
+            if pid and _alive(pid):
+                held += shares
+            else:
+                record.unlink(missing_ok=True)
+        if held + claims["shares"] > claims["cap"]:
+            return None, held
+        # Named like the used-token marker: a job id alone repeats across experiments.
+        mine = d / f"{claims['exp']}-{claims['job']}"
+        mine.write_text(f"{os.getpid()} {claims['shares']}")
+        return mine, held
 
 
 def _srun(name: str, shares: int, timeout: int, spec: dict) -> int:
@@ -145,6 +181,34 @@ def _srun(name: str, shares: int, timeout: int, spec: dict) -> int:
         SRUN, f"--job-name={name}", f"--time={minutes}", "--quiet", "--kill-on-bad-exit=1", *placement(shares),
         sys.executable, os.path.abspath(__file__), "--step", json.dumps(spec),
     ], stdout=sys.stdout, stderr=subprocess.STDOUT)
+
+
+# Prints torch's version, then the image's own constraint file, if it has one.
+IMAGE_PROBE = ("import importlib.metadata as m, os; print(m.version('torch')); p = '/etc/pip/constraint.txt'; "
+               "print(open(p).read() if os.path.exists(p) else '')")
+
+
+def _image_constraints() -> pathlib.Path | None:
+    """One constraint file for the job: the image's own constraints plus `torch==<the version this
+    image ships>`, or None for an image without torch, which keeps its own file. A job's
+    `uv pip install` then fails when a package needs another torch, in every image: Halo's own
+    constraint file does not pin it. A single file, so that any uv version reads it. It lives in
+    RUN_DIR, which no job mounts for writing, and is mounted read-only. Written once per image."""
+    out = RUN_DIR / "pins" / (re.sub(r"[^A-Za-z0-9_.-]", "_", IMAGE) + ".txt")
+    if out.is_file():
+        return out
+    try:
+        done = subprocess.run([DOCKER, "run", "--rm", "--entrypoint", "python", IMAGE, "-c", IMAGE_PROBE],
+                              capture_output=True, text=True, timeout=300)
+        version, _, own = done.stdout.partition("\n")
+        version = version.strip()
+        if done.returncode != 0 or not re.match(r"^[0-9][0-9A-Za-z.+!_-]*$", version):
+            return None
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(own.rstrip("\n") + f"\ntorch=={version}\n")
+    except (OSError, subprocess.TimeoutExpired):
+        return None  # a box that cannot write RUN_DIR runs the job with the image's own file
+    return out
 
 
 def step(spec: dict) -> int:
@@ -163,6 +227,9 @@ def step(spec: dict) -> int:
         raise SystemExit(143)
 
     signal.signal(signal.SIGTERM, stop)  # scancel or the time limit: remove the container, not just the client
+    pin = _image_constraints()
+    constraints = "/etc/ph-constraint.txt" if pin else "/etc/pip/constraint.txt"
+    pin_mount = ["-v", f"{pin}:/etc/ph-constraint.txt:ro"] if pin else []
     start = time.monotonic()
     code = 1
     try:
@@ -170,6 +237,7 @@ def step(spec: dict) -> int:
             "timeout", "-k", "30", str(spec["timeout"]),
             DOCKER, "run", "--rm", "--init", "--name", name, "--gpus", gpus, "--shm-size=16g",
             "-e", "HF_HOME=/data/hf", "-e", "HF_DATASETS_CACHE=/data/hf/datasets", "-e", "TMPDIR=/data/tmp",
+            "-e", "UV_CACHE_DIR=/data/uv", "-e", f"UV_CONSTRAINT={constraints}", *pin_mount,
             "-e", f"PH_EXP_DIR={spec['workdir']}", *env, *spec["mounts"], "-w", spec["workdir"], IMAGE,
             "bash", "-lc", shlex.join(spec["cmd"]),
         ])
@@ -177,6 +245,7 @@ def step(spec: dict) -> int:
             code = 124  # killed by timeout -k, not by the job: report it as the timeout it was
     finally:
         subprocess.call([DOCKER, "rm", "-f", name], **QUIET)
+        _touch()
     return code
 
 
@@ -185,24 +254,12 @@ def _unpack(d: pathlib.Path) -> None:
     subprocess.check_call(["tar", "-C", str(d), "-xf", "-"], stdin=sys.stdin)
 
 
-def _run(args) -> int:
-    run_id, exp_id, timeout, cmd = args[1], args[2], int(args[3]), args[5:]
-    d = DATA / "exp" / run_id / exp_id
-    _unpack(d)
-    # The single-track path: every GPU of one node, queued behind (and blocking) share jobs.
-    # The H100 test ran Halo from /workspace with absolute paths; PH_EXP_DIR lets a command
-    # fall back to that form if a relative config path fails from the experiment dir.
-    spec = {"name": f"ph-{run_id}-{exp_id}", "timeout": timeout, "workdir": str(d), "cmd": cmd,
-            "mounts": ["-v", "/data:/data"], "env": []}
-    return _srun(spec["name"], (_gpu_count() or 1) * SHARDS_PER_GPU, timeout, spec)
-
-
 def _job(args) -> int:
     claims = verify_token(args[1])
     if claims is None:
-        print("job token refused", file=sys.stderr)
+        print("run-job: refused: job token refused", file=sys.stderr)
         return 3
-    run_id, exp_id, job_id, shares = claims["run"], claims["exp"], claims["job"], claims["shares"]
+    run_id, exp_id, job_id = claims["run"], claims["exp"], claims["job"]
     # Single use. A replay would also share the first job's container name, and its cleanup's
     # `docker rm -f` would kill the first job.
     used = DATA / ".used-tokens"
@@ -210,19 +267,36 @@ def _job(args) -> int:
     try:
         (used / f"{run_id}-{exp_id}-{job_id}").open("x").close()
     except FileExistsError:
-        print("job token already used", file=sys.stderr)
+        print("run-job: refused: job token already used", file=sys.stderr)
         return 3
+    record, held = _hold(claims)
+    if record is None:
+        print(f"run-job: refused: track {claims['track']} holds {held} of its {claims['cap']} GPU shares; "
+              "wait for one of its jobs to end, or ask for fewer", file=sys.stderr)
+        return 7
+    try:
+        return _start(claims, args[3:])
+    finally:
+        record.unlink(missing_ok=True)
+
+
+def _start(claims: dict, cmd: list) -> int:
+    run_id, exp_id, job_id, shares = claims["run"], claims["exp"], claims["job"], claims["shares"]
     d = DATA / "exp" / run_id / exp_id
     _unpack(d)
     shared = DATA / "shared" / run_id
     shared.mkdir(parents=True, exist_ok=True)
-    (DATA / "cache").mkdir(parents=True, exist_ok=True)
-    # Only this job's directory is writable, besides the model cache and tmp. Shared data and the
-    # corpus cache are read-only, so one job cannot change another track's inputs.
+    for shared_dir in ("cache", "uv"):
+        (DATA / shared_dir).mkdir(parents=True, exist_ok=True)
+    runs = DATA / "exp" / run_id
+    # Its own directory is writable; the run's other experiments are read only, so a job can start
+    # from another's checkpoint (../E1/out/...) and cannot change it. Docker mounts the parent first.
     mounts = [
+        "-v", f"{runs}:{runs}:ro",
         "-v", f"{d}:{d}",
         "-v", f"{DATA / 'hf'}:/data/hf",
         "-v", f"{DATA / 'tmp'}:/data/tmp",
+        "-v", f"{DATA / 'uv'}:/data/uv",
         "-v", f"{DATA / 'cache'}:/data/cache:ro",
         "-v", f"{shared}:/data/shared/{run_id}:ro",
     ]
@@ -230,7 +304,7 @@ def _job(args) -> int:
     env = ["-e", f"PH_MEM_FRACTION={mem}", "-e", f"PH_SHARES={shares}", "-e", f"PH_JOB_ID={job_id}",
            "-e", f"PH_RUN_ID={run_id}", "-e", f"PH_SHARED=/data/shared/{run_id}"]
     spec = {"name": f"ph-{run_id}-{exp_id}-{job_id}", "timeout": claims["timeout"], "workdir": str(d),
-            "cmd": args[3:], "mounts": mounts, "env": env}
+            "cmd": cmd, "mounts": mounts, "env": env}
     return _srun(spec["name"], shares, claims["timeout"], spec)
 
 
@@ -242,6 +316,42 @@ def _queue() -> int:
             print(json.dumps({"slurm_id": jid, "name": name, "state": state.lower(), "gres": gres,
                               "nodes": int(nodes), "elapsed": elapsed, "where": where}))
     return out.returncode
+
+
+def _touch() -> None:
+    """Marks activity for `status`. A box that cannot write it only looks idle sooner."""
+    try:
+        RUN_DIR.mkdir(parents=True, exist_ok=True)
+        (RUN_DIR / "last-activity").touch()
+    except OSError:
+        pass
+
+
+def _not_ready() -> str | None:
+    """Why this box may take no job yet, or None once doctor has passed on it."""
+    try:
+        report = json.loads((RUN_DIR / "doctor.json").read_text())
+    except (OSError, ValueError):
+        return "doctor has not run on this box"
+    if isinstance(report, dict) and report.get("passed") is True:
+        return None
+    problems = report.get("problems") if isinstance(report, dict) else None
+    return "doctor failed: " + "; ".join(map(str, problems or ["no problem named"]))
+
+
+def _doctor() -> int:
+    return subprocess.call([sys.executable, str(pathlib.Path(__file__).resolve().parent / "doctor.py")])
+
+
+def _status() -> int:
+    names = subprocess.run([DOCKER, "ps", "--filter", "name=^ph-", "--format", "{{.Names}}"],
+                           capture_output=True, text=True).stdout.split()
+    try:
+        quiet = round(time.time() - (RUN_DIR / "last-activity").stat().st_mtime)
+    except OSError:
+        quiet = None
+    print(json.dumps({"jobs": len(names), "idle_seconds": quiet}))
+    return 0
 
 
 class _Capped:
@@ -258,13 +368,33 @@ class _Capped:
         return chunk
 
 
+def _fetch(args) -> int:
+    claims = jobtoken.verify(_secret(), args[1], "fetch")
+    if claims is None:
+        print("run-job: refused: fetch token refused", file=sys.stderr)
+        return 3
+    out = DATA / "exp" / claims["run"] / claims["exp"] / "out"
+    out.mkdir(parents=True, exist_ok=True)
+    return subprocess.call(["tar", "-C", str(out), "-cf", "-", "."])
+
+
+def _dataset(args, use: str) -> tuple[pathlib.Path | None, int]:
+    """The dataset folder a put or get token names, or None and exit 3."""
+    claims = jobtoken.verify(_secret(), args[1], use)
+    if claims is None:
+        print(f"run-job: refused: {use} token refused", file=sys.stderr)
+        return None, 3
+    return DATA / "shared" / claims["run"] / claims["name"], 0
+
+
 def _put(args) -> int:
-    run_id, name = args[1], args[2]
-    final = DATA / "shared" / run_id / name
+    final, code = _dataset(args, "put")
+    if final is None:
+        return code
     if final.exists():
-        print(f"{run_id}/{name} already exists; datasets are immutable", file=sys.stderr)
+        print(f"{final.parent.name}/{final.name} already exists; datasets are immutable", file=sys.stderr)
         return 4
-    tmp = DATA / "shared" / run_id / f".{name}.{os.getpid()}"
+    tmp = final.parent / f".{final.name}.{os.getpid()}"
     tmp.mkdir(parents=True)
     try:
         with tarfile.open(fileobj=_Capped(sys.stdin.buffer, PUT_CAP_BYTES), mode="r|*") as tar:
@@ -277,6 +407,16 @@ def _put(args) -> int:
     return 0
 
 
+def _get(args) -> int:
+    d, code = _dataset(args, "get")
+    if d is None:
+        return code
+    if not d.is_dir():
+        print(f"no dataset {d.parent.name}/{d.name}", file=sys.stderr)
+        return 5
+    return subprocess.call(["tar", "-C", str(d), "-cf", "-", "."])
+
+
 def main() -> int:
     if len(sys.argv) == 3 and sys.argv[1] == "--step":  # srun runs this inside the allocation
         return step(json.loads(sys.argv[2]))
@@ -284,19 +424,19 @@ def main() -> int:
     if args is None:
         print(USAGE, file=sys.stderr)
         return 2
+    if args[0] in ("queue", "doctor", "status"):  # probes: they leave the idle clock alone
+        return {"queue": _queue, "doctor": _doctor, "status": _status}[args[0]]()
+    _touch()
     if args[0] == "fetch":
-        out = DATA / "exp" / args[1] / args[2] / "out"
-        out.mkdir(parents=True, exist_ok=True)
-        return subprocess.call(["tar", "-C", str(out), "-cf", "-", "."])
+        return _fetch(args)
     if args[0] == "get":
-        d = DATA / "shared" / args[1] / args[2]
-        if not d.is_dir():
-            print(f"no dataset {args[1]}/{args[2]}", file=sys.stderr)
-            return 5
-        return subprocess.call(["tar", "-C", str(d), "-cf", "-", "."])
-    if args[0] == "queue":
-        return _queue()
-    return {"run": _run, "job": _job, "put": _put}[args[0]](args)
+        return _get(args)
+    if args[0] == "job":
+        why = _not_ready()
+        if why:
+            print(f"run-job: refused: this box takes no job until doctor passes: {why}", file=sys.stderr)
+            return 6
+    return {"job": _job, "put": _put}[args[0]](args)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # Atelier from an MCP client
 
-Atelier runs machine-learning research for you: it reads the papers, proposes a plan and, once you approve, runs the experiments. `atelier_mcp.py` lets Claude Code, Claude Desktop, Codex or any other MCP client use a running Atelier API. You ask a question, read the sources and the plan, approve it, follow the run, and read the findings, all from the chat. The server calls the API over HTTP, and nothing runs on your machine except the script.
+Atelier runs machine-learning research for you: it reads the papers, proposes a plan and, once you approve, runs the experiments. `atelier_mcp.py` lets Claude Code, Claude Desktop, Codex or any other MCP client use a running Atelier API. You open a session with a lead agent, talk to it about your question, read its plan, approve a version, follow the run, and read the findings, all from the chat. The server calls the API over HTTP, and nothing runs on your machine except the script.
 
 ## What you need
 
@@ -56,16 +56,22 @@ env = { ATELIER_URL = "https://atelier.example.org", ATELIER_USER = "<user>", AT
 
 | Tool | Does |
 |---|---|
-| `research(question)` | Starts a project, then waits up to 3 minutes for the sources and the plan |
-| `get_project(project_id)` | Sources, plan, run state and verdicts |
-| `list_projects()` | Every project, newest first |
-| `approve(project_id)` | Starts the run. **A run uses GPU time**: the server tells the client to show you the plan and ask first |
-| `watch_command(project_id)` | A shell command that follows the run without blocking the chat. In Claude Code, the agent runs it with the Monitor tool and gets one notification per job, metric and error |
-| `wait_for_run(project_id)` | Follows the run inside the tool call, for clients without a monitor. Returns after 2 minutes with a cursor to continue |
-| `run_events(project_id, after)` | The raw event log after a cursor |
-| `findings(project_id)` | The report, the verdicts, where every number came from (job, command, exit code, GPU time) and links to any videos the run rendered |
+| `models()` | The models a session's lead can run on |
+| `projects()` | Every open project |
+| `new_project(name)` | Creates a project: a named topic that holds sessions, runs and a reading list |
+| `project(project_id)` | The project's sessions, runs and reading list |
+| `new_session(project_id, model, question)` | Opens a session on a model from `models()` and asks its lead the question. Waits until the lead has answered |
+| `say(session_id, text)` | Writes to the lead, which reads papers and proposes plan versions. Waits until it has answered |
+| `session(session_id, last)` | The last lines of the conversation, the latest plan version and the session's runs |
+| `edit_plan(session_id, plan)` | Replaces the plan with your own version, pass rules included. It waits for approval like the lead's versions |
+| `approve(session_id, version)` | Starts a run from that plan version. **A run uses GPU time**: the server tells the client to show you the plan and ask first |
+| `run(run_id)` | The run's state, metrics, verdicts, report, where every number came from (job, command, exit code, GPU time) and links to any videos |
+| `run_events(run_id, after)` | The raw event log after a cursor |
+| `wait_for_run(run_id)` | Follows the run inside the tool call, for clients without a monitor. Returns after 2 minutes with a cursor to continue |
+| `test_run(run_id)` | Drafts a test run, with pass rules, from a finished explore run, in its session. The lead checks the rules and you approve as usual |
+| `watch_command(run_id)` | A shell command that follows the run without blocking the chat. In Claude Code, the agent runs it with the Monitor tool and gets one notification per job, metric and error |
 
-A first session can be as short as: "Use atelier to find out whether label smoothing helps when Qwen3-0.6B is fine-tuned on a few hundred AG News examples. Show me the plan before approving, then watch the run."
+A first session: `new_project`, then `new_session` with your question, then `say` until the lead has proposed a plan you like (`edit_plan` if you want to change it yourself), then `approve`, `wait_for_run` and `run`. For example: "Use atelier to find out whether label smoothing helps when Qwen3-0.6B is fine-tuned on a few hundred AG News examples. Show me the plan before approving, then watch the run."
 
 ## When something goes wrong
 

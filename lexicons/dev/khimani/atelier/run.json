@@ -1,0 +1,37 @@
+{
+  "lexicon": 1,
+  "id": "dev.khimani.atelier.run",
+  "defs": {
+    "main": {
+      "type": "record",
+      "description": "A finished Atelier run, published by a person. The record key is the CID of the run's bundle.json blob.",
+      "key": "any",
+      "record": {
+        "type": "object",
+        "required": ["schemaVersion", "kind", "license", "node", "files", "createdAt"],
+        "properties": {
+          "schemaVersion": { "type": "integer", "const": 1 },
+          "kind": { "type": "string", "enum": ["explore", "test"] },
+          "license": { "type": "string", "maxLength": 64, "description": "An SPDX identifier. It never changes after publishing." },
+          "node": { "type": "string", "format": "did", "description": "The node that ran the run." },
+          "project": { "type": "ref", "ref": "com.atproto.repo.strongRef" },
+          "question": { "type": "ref", "ref": "com.atproto.repo.strongRef" },
+          "tags": { "type": "array", "maxLength": 16, "items": { "type": "string", "maxLength": 64 } },
+          "forkOf": { "type": "ref", "ref": "com.atproto.repo.strongRef" },
+          "reproduces": { "type": "ref", "ref": "com.atproto.repo.strongRef" },
+          "files": { "type": "array", "minLength": 2, "maxLength": 256, "items": { "type": "ref", "ref": "#file" } },
+          "createdAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    },
+    "file": {
+      "type": "object",
+      "required": ["path", "blob", "bytes"],
+      "properties": {
+        "path": { "type": "string", "maxLength": 300 },
+        "blob": { "type": "blob", "accept": ["*/*"], "maxSize": 20971520 },
+        "bytes": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

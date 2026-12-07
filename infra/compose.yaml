@@ -5,33 +5,51 @@ services:
     image: postgres:16
     environment:
       POSTGRES_USER: atelier
-      POSTGRES_PASSWORD: atelier
+      # A host sets its own in infra/.env; a laptop keeps this one. Read on a new volume only.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-atelier}
       POSTGRES_DB: atelier
     ports:
       # Not 5432, so a Postgres already installed on a laptop does not block this one.
       - "127.0.0.1:54329:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
+      - ./db-init.sh:/docker-entrypoint-initdb.d/registry.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U atelier -d atelier"]
       interval: 2s
       timeout: 2s
       retries: 15
 
-  # The CPU host. `docker compose --profile deploy up -d --build`; local development starts only
-  # db. Settings come from infra/.env, see infra/README.md.
+  # The host runs both compose files with both profiles (infra/README.md, Deploy): with this file
+  # alone, Caddy would be recreated without the registry's site. Local development starts only
+  # db. Settings come from infra/.env.
   api:
     profiles: [deploy]
     build:
       context: ..
       dockerfile: api/Dockerfile
+      target: api-node
     env_file: ../api/.env
     environment:
-      DATABASE_URL: postgresql+psycopg://atelier:atelier@db:5432/atelier
+      DATABASE_URL: postgresql+psycopg://atelier:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in infra/.env}@db:5432/atelier
+      LOG_FORMAT: json
       PUBLIC_BASE_URL: https://${SITE_ADDRESS:?set SITE_ADDRESS in infra/.env}
-      SERVE_FIXTURES: "false"
+      WEB_ORIGINS: ${WEB_ORIGINS:-[]}  # never the development value in a copied api/.env
+      OWNER_PASSWORD: ${OWNER_PASSWORD:?set OWNER_PASSWORD in infra/.env}
+      APPVIEW_URL: ${APPVIEW_URL:-}
+      NODE_DID: ${NODE_DID:-}
+      # Empty until the operator means to publish, whatever a copied api/.env says: with no
+      # publisher the publish page stops before it uploads anything, and with no app password
+      # the node writes no record of its own and no attestation.
+      NODE_PUBLISHERS: ${NODE_PUBLISHERS:-[]}
+      NODE_APP_PASSWORD: ${NODE_APP_PASSWORD:-}
+      NODE_RUNS_DIR: /srv/runs
+      # The public values, whatever a copied api/.env holds for `just devnet`.
+      PLC_URL: https://plc.directory
+      ALLOW_PRIVATE_NETWORK: "false"
     volumes:
       - /srv/artifacts:/srv/artifacts  # model outputs copied from the GPU box (api/app/artifacts.py)
+      - /srv/runs:/srv/runs  # the bundle folders the writer makes
     depends_on:
       db:
         condition: service_healthy
@@ -45,8 +63,6 @@ services:
       - "443:443"
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS}
-      BASIC_AUTH_USER: ${BASIC_AUTH_USER:?set BASIC_AUTH_USER in infra/.env}
-      BASIC_AUTH_HASH: ${BASIC_AUTH_HASH:?set BASIC_AUTH_HASH in infra/.env}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - /srv/web:/srv/web:ro

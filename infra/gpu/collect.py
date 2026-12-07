@@ -1,7 +1,7 @@
 """Copy one artifact from the GPU box to the artifact store on the CPU host.
 
-  python collect.py HOST KEY model RUN EXP DEST      the experiment's out/ (weights, metrics), via run-job fetch
-  python collect.py HOST KEY dataset RUN NAME DEST   a dataset a track put in /data/shared, via run-job get
+  PH_FETCH_TOKEN=... python collect.py HOST KEY model RUN EXP DEST   the experiment's out/ (weights, metrics), via run-job fetch
+  PH_FETCH_TOKEN=... python collect.py HOST KEY dataset RUN NAME DEST   a dataset a track put in /data/shared, via run-job get (a get token)
 
 KEY is the private key of the GPU box's forced-command user ph. DEST (for example /srv/artifacts/<run_id>/<exp_id>)
 gets artifact.tar and artifact.json {kind, run, name, size, sha256}. The copy streams to a temporary file and
@@ -28,19 +28,26 @@ class CollectError(Exception):
 
 
 def collect(host: str, key: str, kind: str, run: str, name: str, dest: str | pathlib.Path,
-            cap: int = CAP_BYTES, timeout: int = 900) -> dict:
+            cap: int = CAP_BYTES, timeout: int = 900, known_hosts: str | None = None,
+            token: str = "") -> dict:
     if kind not in VERB:
         raise CollectError(f"kind must be one of {sorted(VERB)}")
+    if not token:
+        raise CollectError("a copy needs a fetch or get token")
+    command = f"{VERB[kind]} {token}"
     dest = pathlib.Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
     final, part = dest / "artifact.tar", dest / f".artifact.tar.{os.getpid()}"
-    # accept-new: the API container starts with no known_hosts, as the Boat VMs do (harness/ph).
+    # A box the API created comes with its host key, pinned in a file of its own: the next box may
+    # get this one's address. A fixed box at GPU_HOST has none, and its first connection records it.
+    checking = (["-o", f"UserKnownHostsFile={known_hosts}", "-o", "StrictHostKeyChecking=yes"]
+                if known_hosts else ["-o", "StrictHostKeyChecking=accept-new"])
     ssh = ["ssh", "-i", key, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
-           "-o", "StrictHostKeyChecking=accept-new",
+           *checking,
            # The read loop below has no timeout of its own: a box that goes silent mid-copy would
            # hang collect_step, and the run's VM with it.
            "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4",
-           f"ph@{host}", f"{VERB[kind]} {run} {name}"]
+           f"ph@{host}", command]
     sha, size = hashlib.sha256(), 0
     proc = subprocess.Popen(ssh, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
@@ -80,7 +87,8 @@ def main() -> int:
         return 2
     host, key, kind, run, name, dest = sys.argv[1:]
     try:
-        print(json.dumps(collect(host, key, kind, run, name, dest)))
+        token = os.environ.get("PH_FETCH_TOKEN", "")
+        print(json.dumps(collect(host, key, kind, run, name, dest, token=token)))
     except CollectError as e:
         print(f"collect refused: {e}", file=sys.stderr)
         return 1

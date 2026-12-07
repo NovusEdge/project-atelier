@@ -1,14 +1,48 @@
 import { citeAnchor } from "../bundle/cites";
 import { safeUrl } from "../bundle/load";
-import type { Bundle } from "../bundle/types";
+import type { Source } from "../bundle/types";
 import { num } from "./format";
+
+type Rule = {
+  hypothesis: string;
+  experiment: string;
+  metric: string;
+  compare_to: string;
+  better: "higher" | "lower";
+  seeds: number;
+  supported: { mean_gain_min?: number; every_seed_improves?: boolean };
+  refuted: { mean_gain_max?: number };
+};
+
+/** What PlanSection shows. A bundle's plan and the node API's plan both have it. */
+export type ShownPlan = {
+  intent: string;
+  hypotheses: { id: string; text: string }[];
+  pass_rules: Rule[];
+  approved_at?: string | null;
+  rules_sha256?: string | null;
+  // A bundle types its limits as a map of numbers, and the API as named fields.
+  limits: object;
+};
 
 function words(key: string): string {
   return key.replaceAll("_", " ");
 }
 
-export function PlanSection({ bundle }: { bundle: Bundle }) {
-  const { plan } = bundle;
+/** The thresholds that decide a rule, as the gate applies them (verify/verdicts.py). */
+function thresholds(rule: Rule): string {
+  const { mean_gain_min, every_seed_improves } = rule.supported;
+  const { mean_gain_max } = rule.refuted;
+  const parts = [];
+  if (typeof mean_gain_min === "number") {
+    const everySeed = every_seed_improves ? ", every seed improving" : "";
+    parts.push(`supported at a mean gain of ${num(mean_gain_min)} or more${everySeed}`);
+  }
+  if (typeof mean_gain_max === "number") parts.push(`refuted at ${num(mean_gain_max)} or less`);
+  return parts.join("; ");
+}
+
+export function PlanSection({ plan, kind }: { plan: ShownPlan; kind: "explore" | "test" }) {
   return (
     <section data-section="plan" className="grid grid-cols-1 gap-6">
       <h2 className="text-3xl">Plan</h2>
@@ -25,7 +59,7 @@ export function PlanSection({ bundle }: { bundle: Bundle }) {
 
       {plan.pass_rules.length === 0 ? (
         <p data-section="pass-rules" className="confirm max-w-[72ch]">
-          {bundle.kind === "test"
+          {kind === "test"
             ? "This test run recorded no pass rules."
             : "An explore run has no pass rules. Its verdicts are the agent's reading of the results, not a computed outcome."}
         </p>
@@ -37,7 +71,9 @@ export function PlanSection({ bundle }: { bundle: Bundle }) {
                 {rule.hypothesis}: {rule.metric} in {rule.experiment}, {rule.better} is better,
                 against {rule.compare_to}
               </span>
-              <span className="label text-ink-3">{rule.seeds} seeds</span>
+              <span className="label text-ink-3">
+                {[`${rule.seeds} seeds`, thresholds(rule)].filter(Boolean).join(" · ")}
+              </span>
             </li>
           ))}
         </ul>
@@ -60,13 +96,15 @@ export function PlanSection({ bundle }: { bundle: Bundle }) {
   );
 }
 
-export function SourcesSection({ bundle }: { bundle: Bundle }) {
+type ShownSource = Pick<Source, "id" | "url" | "title" | "quote" | "read_depth" | "quote_verified">;
+
+export function SourcesSection({ sources, empty }: { sources: ShownSource[]; empty: string }) {
   return (
     <section data-section="sources" className="grid grid-cols-1 gap-6">
       <h2 className="text-3xl">Sources</h2>
-      {bundle.sources.length === 0 && <p className="text-ink-3">This run read no sources.</p>}
+      {sources.length === 0 && <p className="text-ink-3">{empty}</p>}
       <ul className="grid grid-cols-1 gap-0">
-        {bundle.sources.map((source) => {
+        {sources.map((source) => {
           const url = safeUrl(source.url);
           return (
             <li key={source.id} id={citeAnchor(source.id)} className="row">

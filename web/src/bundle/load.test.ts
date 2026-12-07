@@ -8,12 +8,33 @@ import {
   parseBundle,
   parseEvents,
   parseIndex,
-  RUN_ID,
+  RUN_KEY,
   safeUrl,
+  statusPollMs,
   UnsupportedVersion,
 } from "./load";
+import type { RunStatus } from "./types";
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("statusPollMs", () => {
+  const status = (over: Partial<RunStatus>) =>
+    ({ state: "accepted", attestation: null, ...over }) as RunStatus;
+
+  it("asks again every 5 s while the registry is still checking, and once a minute while it awaits an attestation", () => {
+    expect(statusPollMs(status({ state: "queued" }))).toBe(5000);
+    expect(statusPollMs(status({ attestation: "awaiting" }))).toBe(60_000);
+  });
+
+  it.each([
+    ["nothing is known", undefined],
+    ["a run read from a folder", null],
+    ["a run that is settled", status({ attestation: "attested" })],
+    ["a run that was refused", status({ state: "refused" })],
+  ])("stops asking when %s", (_name, value) => {
+    expect(statusPollMs(value)).toBe(false);
+  });
+});
 
 describe("fetching", () => {
   const answer = (status: number, type: string, body = "") =>
@@ -69,7 +90,7 @@ describe("parseBundle and parseIndex", () => {
 
   it("read every fixture", () => {
     for (const id of FIXTURE_IDS) {
-      expect(RUN_ID.test(id)).toBe(true);
+      expect(RUN_KEY.test(id)).toBe(true);
       expect(fixture(id).bundle.id).toBe(id);
     }
   });
@@ -109,6 +130,17 @@ describe("mediaUrl", () => {
     expect(mediaUrl(run, "media/.")).toBeNull();
     expect(mediaUrl(run, "media/page.html")).toBeNull();
     expect(mediaUrl(run, "media/drawing.svg")).toBeNull();
+  });
+
+  it("builds the address of a published run's media under its key", () => {
+    const key = "did:plc:abc123/bafkreihdizbsainqif4vddmwctzvmdgnoe2uutxbaho4xcj5nfm2tvrqdq";
+    expect(mediaUrl(key, "media/E1-rollout.mp4")).toBe(`/runs/${key}/media/E1-rollout.mp4`);
+  });
+
+  it("refuses a published key whose record key leaves the run", () => {
+    expect(mediaUrl("did:plc:abc123/..", "media/E1-rollout.mp4")).toBeNull();
+    expect(mediaUrl("did:plc:abc123/../x", "media/E1-rollout.mp4")).toBeNull();
+    expect(mediaUrl("did:plc:abc123", "media/E1-rollout.mp4")).toBeNull();
   });
 
   it("accepts every media path in the fixtures", () => {

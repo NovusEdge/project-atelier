@@ -137,14 +137,14 @@ export function JobsSection({ view }: { view: View }) {
   );
 }
 
-export function MediaSection({ bundle, view }: { bundle: Bundle; view: View }) {
+export function MediaSection({ runKey, view }: { runKey: string; view: View }) {
   if (view.media.length === 0) return null;
   return (
     <section data-section="media" className="grid grid-cols-1 gap-6">
       <h2 className="text-3xl">Videos and files</h2>
       <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2">
         {view.media.map((media) => {
-          const url = mediaUrl(bundle.id, media.path);
+          const url = mediaUrl(runKey, media.path);
           const video = /\.(mp4|webm)$/.test(media.path);
           return (
             <li key={media.path} className="grid grid-cols-1 gap-2">

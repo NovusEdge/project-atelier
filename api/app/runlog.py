@@ -22,10 +22,15 @@ def parse(lines: list[bytes]) -> list[dict]:
     return out
 
 
+def _artifact(event: dict) -> dict | None:
+    artifact = event.get("artifact")
+    return artifact if isinstance(artifact, dict) else None
+
+
 def fold(events: list[dict]) -> list[RunExperiment]:
     """An experiment's GPU time is the sum of its ended jobs plus the running job's share.
 
-    A job-end event carries that job's seconds. ph's heartbeat carries the run's cumulative
+    A job-end event carries that job's seconds. atelier's heartbeat carries the run's cumulative
     seconds (ended jobs plus the running one), so the running share is the heartbeat minus
     every ended job so far.
     """
@@ -55,6 +60,7 @@ def fold(events: list[dict]) -> list[RunExperiment]:
                     value=float(e["value"]),
                     baseline=e.get("baseline"),
                     job_id=e.get("job_id"),
+                    artifact=_artifact(e),
                 )
             ]
     return list(exps.values())
@@ -65,7 +71,7 @@ def findings_from(
 ) -> Findings:
     """Raises ValueError (pydantic's ValidationError is one) when results.json is malformed.
 
-    `recorded` are the run's metric events. ph metric wrote them with the producing job, so
+    `recorded` are the run's metric events. atelier metric wrote them with the producing job, so
     provenance comes from them; the agent's results.json is the claim, not the record.
     """
     experiments = [ExperimentResult.model_validate(x) for x in results.get("experiments", [])]
@@ -74,7 +80,7 @@ def findings_from(
         try:
             valid_jobs.append(Job.model_validate(j))
         except ValueError:
-            continue  # ph writes jobs.jsonl; a torn last line is not worth failing the run over
+            continue  # atelier writes jobs.jsonl; a torn last line is not worth failing the run
     by_id: dict[str, Metric] = {}
     for e in recorded or []:
         if e.get("type") == "metric" and e.get("id") and e.get("value") is not None:
@@ -84,6 +90,7 @@ def findings_from(
                 value=float(e["value"]),
                 baseline=e.get("baseline"),
                 job_id=e.get("job_id"),
+                artifact=_artifact(e),
             )
     for x in experiments:
         for m in x.metrics:
@@ -97,3 +104,25 @@ def findings_from(
         next_directions=results.get("next_directions", []),
         provenance=Provenance(jobs=valid_jobs, metrics=metrics),
     )
+
+
+def outcome(
+    findings: Findings | None, stop_reason: str | None, unreadable: dict | None
+) -> tuple[bool, dict | None]:
+    """Whether a run finished, and the failure to show when it did not. A run finishes only when
+    nothing stopped it, its results could be read, and the API's own evidence gate passed."""
+    if stop_reason:
+        return False, {"stage": "run", "service": "harness", "message": stop_reason}
+    if findings is None:
+        return False, unreadable
+    if findings.gate is None:
+        return False, {
+            "stage": "gate",
+            "service": "verify",
+            "message": "the evidence gate did not run",
+        }
+    if not findings.gate.passed:
+        problems = findings.gate.problems
+        more = f" (and {len(problems) - 1} more)" if len(problems) > 1 else ""
+        return False, {"stage": "gate", "service": "verify", "message": problems[0][:300] + more}
+    return True, None

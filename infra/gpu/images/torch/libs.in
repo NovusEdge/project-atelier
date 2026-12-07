@@ -1,0 +1,6 @@
+transformers==5.25.1
+peft==0.22.0
+datasets==5.2.0
+accelerate
+safetensors
+numpy

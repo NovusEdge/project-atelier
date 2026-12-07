@@ -44,9 +44,9 @@ function Record() {
         ) : (
           <ul data-section="runs" className="grid grid-cols-1 gap-0">
             {runs.map((run) => (
-              <li key={run.id} className="row">
+              <li key={run.key ?? run.id} className="row">
                 <div className="grid grid-cols-1 gap-1">
-                  <Link to="/run/$id" params={{ id: run.id }} className="underline">
+                  <Link to="/run/$" params={{ _splat: run.key ?? run.id }} className="underline">
                     {run.question}
                   </Link>
                   <p className="label text-ink-3">

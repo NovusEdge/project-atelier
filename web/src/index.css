@@ -267,7 +267,13 @@
     display: flex;
     gap: 2px;
   }
-  .nav-links a {
+  .nav-links a,
+  .nav-links button {
+    white-space: nowrap;
+    background: none;
+    border: 0;
+    font-family: inherit;
+    cursor: pointer;
     text-decoration: none;
     color: var(--color-ink-2);
     font-size: 15px;
@@ -279,7 +285,8 @@
       color 0.2s ease,
       background-color 0.2s ease;
   }
-  .nav-links a:hover {
+  .nav-links a:hover,
+  .nav-links button:hover {
     color: var(--color-ink);
   }
   .nav-links a.is-on {
@@ -449,6 +456,7 @@
   }
   .btn,
   .nav-links a,
+  .nav-links button,
   .choice span,
   .input {
     transition: none;

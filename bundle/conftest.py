@@ -47,6 +47,12 @@ def bundle_dict() -> dict:
         "samples": [],
         "usage": {"gpu_seconds": 0.0, "web_calls": None, "tokens_in": None, "tokens_out": None, "wall_seconds": None},
         "media": [],
+        "license": None,
+        "node": None,
+        "fork_of": None,
+        "reproduces": None,
+        "reproduction": None,
+        "code": [],
     }
 
 

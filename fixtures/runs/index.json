@@ -2,6 +2,23 @@
  "schema_version": 1,
  "runs": [
   {
+   "key": "2026-12-02-example-written-by-the-bundle-writer-does-a-derivative-term-c0ff",
+   "id": "2026-12-02-example-written-by-the-bundle-writer-does-a-derivative-term-c0ff",
+   "question": "Example: written by the bundle writer, does a derivative term keep the pole up longer?",
+   "kind": "test",
+   "origin": "example",
+   "status": "done",
+   "created_at": "2026-12-02T09:00:00+00:00",
+   "verdicts": {
+    "supported": 2,
+    "refuted": 0,
+    "inconclusive": 0
+   },
+   "experiments": 2,
+   "has_video": false
+  },
+  {
+   "key": "2026-12-01-example-failed",
    "id": "2026-12-01-example-failed",
    "question": "Example: does label smoothing help when the training set is tiny?",
    "kind": "explore",
@@ -17,6 +34,7 @@
    "has_video": false
   },
   {
+   "key": "2026-12-01-example-test",
    "id": "2026-12-01-example-test",
    "question": "Example: does the tuned controller balance the pole in every episode?",
    "kind": "test",
@@ -32,6 +50,7 @@
    "has_video": false
   },
   {
+   "key": "2026-12-01-example-web-only",
    "id": "2026-12-01-example-web-only",
    "question": "Example: does the order of training examples matter for a small language model?",
    "kind": "explore",
@@ -47,6 +66,7 @@
    "has_video": false
   },
   {
+   "key": "2026-12-01-example-explore",
    "id": "2026-12-01-example-explore",
    "question": "Example: does a wider hidden layer lower the validation loss of a small classifier?",
    "kind": "explore",

@@ -8,6 +8,8 @@
       "!.tanstack",
       "!src/routeTree.gen.ts",
       "!src/bundle/schema.gen.ts",
+      "!src/api/schema.gen.ts",
+      "!src/lexicons",
       "!**/*.md"
     ]
   },

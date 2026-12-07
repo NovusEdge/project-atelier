@@ -3,6 +3,7 @@
 # It is for CI machines: on your own, install uv, just, Node and pnpm the way you usually do.
 #   ci/setup.sh python     uv, just and the pinned Godot
 #   ci/setup.sh web        Node 26, the pnpm that web/package.json names, and just
+#   ci/setup.sh e2e        uv, Node 26, the pnpm that web/package.json names, and just
 # Node's official build also needs libatomic on the machine.
 set -euo pipefail
 
@@ -22,22 +23,34 @@ curl -fsSL -o "$tmp/$just_file" "https://github.com/casey/just/releases/download
 (cd "$tmp" && echo "$just_sha256  $just_file" | sha256sum -c --quiet)
 tar -xzf "$tmp/$just_file" -C "$bin" just
 
+install_uv() {
+  curl -LsSf https://astral.sh/uv/install.sh | sh
+}
+
+install_node() {
+  local base=https://nodejs.org/dist/latest-v26.x sums file
+  sums="$(curl -fsSL "$base/SHASUMS256.txt")"
+  file="$(awk '/-linux-x64\.tar\.gz$/ { print $2 }' <<<"$sums")"
+  curl -fsSL -o "$tmp/$file" "$base/$file"
+  (cd "$tmp" && grep " $file\$" <<<"$sums" | sha256sum -c --quiet)
+  tar -xzf "$tmp/$file" -C "$HOME/.local" --strip-components=1
+  npm install --global "$(node -p "require('$here/../web/package.json').packageManager")"
+}
+
 case "${1:-}" in
   python)
-    curl -LsSf https://astral.sh/uv/install.sh | sh
+    install_uv
     "$here/install-godot.sh" "$bin"
     ;;
   web)
-    base=https://nodejs.org/dist/latest-v26.x
-    sums="$(curl -fsSL "$base/SHASUMS256.txt")"
-    file="$(awk '/-linux-x64\.tar\.gz$/ { print $2 }' <<<"$sums")"
-    curl -fsSL -o "$tmp/$file" "$base/$file"
-    (cd "$tmp" && grep " $file\$" <<<"$sums" | sha256sum -c --quiet)
-    tar -xzf "$tmp/$file" -C "$HOME/.local" --strip-components=1
-    npm install --global "$(node -p "require('$here/../web/package.json').packageManager")"
+    install_node
+    ;;
+  e2e)
+    install_uv
+    install_node
     ;;
   *)
-    echo "usage: ci/setup.sh python|web" >&2
+    echo "usage: ci/setup.sh python|web|e2e" >&2
     exit 2
     ;;
 esac

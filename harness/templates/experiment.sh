@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prep, LoRA training and scoring for one experiment, in one job on the GPU box:
-#   ph gpu <exp> -- bash -lc 'bash experiment.sh [RANK ...] [NAME=ADAPTER_DIR ...]'
+#   atelier gpu <exp> -- bash -lc 'bash experiment.sh [RANK ...] [NAME=ADAPTER_DIR ...]'
 # Each RANK trains its own adapter into out/r<RANK>/ from config.yaml, with lora_r = RANK and
 # lora_alpha = 2 x RANK. With no RANK, config.yaml trains as written into out/. score.py then
 # scores the base model, every adapter trained here and each NAME=ADAPTER_DIR in one pass, into
@@ -8,7 +8,7 @@
 #
 # Halo resolves ./ paths in a config from its own directory (/workspace), not the working
 # directory, so it gets copies with absolute paths. config.yaml stays as the agent wrote it,
-# because ph hashes it as the job's input.
+# because atelier hashes it as the job's input.
 set -euo pipefail
 dir="${PH_EXP_DIR:-$PWD}"
 ranks=()

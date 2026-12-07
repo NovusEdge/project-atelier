@@ -3,12 +3,12 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
-ProjectStatus = Literal["mapping", "planning", "planned", "running", "done", "failed"]
 RunStatus = Literal["starting", "running", "done", "failed"]
 ExperimentStatus = Literal["pending", "running", "done", "failed"]
 Verdict = Literal["supported", "refuted", "inconclusive"]
+RunKind = Literal["explore", "test"]
 
 
 class Failure(BaseModel):
@@ -18,7 +18,7 @@ class Failure(BaseModel):
 
 
 class Source(BaseModel):
-    id: str  # "S1".."S8"; the report cites these
+    id: str  # "S1", "S2", ... in the order the project's reading list gained them
     url: str
     title: str
     published_at: datetime | None = None
@@ -50,6 +50,59 @@ class PlannedExperiment(BaseModel):
     est_gpu_minutes: int = Field(ge=0, le=20)
 
 
+VmSize = Literal["small", "default", "large"]
+
+
+class PlannedVm(BaseModel):
+    """A sandbox VM the plan opens. Its workspaces are the tracks that name it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(pattern=r"^V[1-9]$")
+    size: VmSize = "default"
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class PlannedTrack(BaseModel):
+    """One line of the plan: one agent in one workspace, the CPU and memory it takes from its VM,
+    and the most GPU shares (quarter GPUs) its jobs may hold at once."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(pattern=r"^T[1-6]$")
+    title: str = Field(min_length=1, max_length=120)
+    brief: str = Field(min_length=1, max_length=2000)
+    experiments: list[str] = Field(min_length=1)
+    vm: str
+    cpus: float = Field(gt=0, le=8)
+    memory_gb: int = Field(ge=1, le=16)
+    gpu_shares: int = Field(0, ge=0, le=4)
+    harness: Literal["claude", "pi"] = "claude"
+    # A pi track names one of the picker's Verda models, such as verda:glm-5-4. A Claude Code
+    # track runs the node's AGENT_MODEL and names none.
+    model: str | None = Field(None, max_length=120)
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class NewTrack(BaseModel):
+    """A track the lead makes of a proposal: one hypothesis and one experiment, the slice of one
+    of the run's VMs it takes, and its GPU shares. It lives here, not in coordinate.py: the lead's
+    tool annotation names it when lead is built, and coordinate imports board, which imports
+    lead."""
+
+    title: str = Field(min_length=1, max_length=120)
+    brief: str = Field(min_length=1, max_length=2000)
+    hypothesis: str = Field(min_length=1, max_length=500)
+    experiment: str = Field(min_length=1, max_length=120)
+    measures: str = Field(min_length=1, max_length=64)
+    vm: str = Field(pattern=r"^V[1-9]$")
+    cpus: float = Field(gt=0, le=8)
+    memory_gb: int = Field(ge=1, le=16)
+    gpu_shares: int = Field(0, ge=0, le=4)
+    # As a plan's experiment takes it: a value PlannedExperiment refuses would break run.plan.
+    est_gpu_minutes: int = Field(1, ge=1, le=20)
+
+
 class Limits(BaseModel):
     """Shown with the plan, enforced by the harness."""
 
@@ -62,10 +115,49 @@ class Limits(BaseModel):
     no_progress_seconds: int = 8 * 60
 
 
+class Supported(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mean_gain_min: float
+    every_seed_improves: bool = False
+
+
+class Refuted(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mean_gain_max: float
+
+
+class PassRule(BaseModel):
+    """What decides one hypothesis of a test run. The evidence gate validates how rules fit the
+    plan; this model only fixes their shape."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    hypothesis: str
+    experiment: str
+    metric: str
+    compare_to: str
+    better: Literal["higher", "lower"]
+    seeds: int = Field(ge=1)
+    supported: Supported
+    refuted: Refuted
+
+
 class Plan(BaseModel):
+    version: int = 1
+    kind: RunKind = "explore"
     intent: str
     hypotheses: list[Hypothesis]
     experiments: list[PlannedExperiment]
+    pass_rules: list[PassRule] = []
+    # The compute approval approves. to_plan always fills both; a plan stored before tracks has
+    # neither.
+    vms: list[PlannedVm] = []
+    tracks: list[PlannedTrack] = []
+    # Set at approval. The hash is of the pass rules, and is null for an explore run.
+    approved_at: datetime | None = None
+    rules_sha256: str | None = None
     limits: Limits
 
 
@@ -75,6 +167,8 @@ class Metric(BaseModel):
     value: float
     baseline: float | None = None
     job_id: str | None = None
+    # Where atelier metric read the number: path, sha256, key and baseline_key.
+    artifact: dict | None = None
 
 
 class RunExperiment(BaseModel):
@@ -82,6 +176,7 @@ class RunExperiment(BaseModel):
     status: ExperimentStatus
     gpu_seconds: float = 0
     metrics: list[Metric] = []
+    track: str | None = None
 
 
 class Run(BaseModel):
@@ -99,6 +194,8 @@ class HypothesisVerdict(BaseModel):
     id: str
     verdict: Verdict
     evidence: str
+    computed: bool = False  # true when a pass rule gave the verdict
+    agent_note: str | None = None  # the agent's own reading, where it differs from a computed one
 
 
 class ExperimentResult(BaseModel):
@@ -125,6 +222,7 @@ class Job(BaseModel):
     log_path: str
     outputs: list[JobFile]
     log_tail: list[str] = []
+    track: str | None = None
 
 
 class Provenance(BaseModel):
@@ -143,6 +241,14 @@ class Media(BaseModel):
     job_id: str | None  # the job whose outputs list this sha256
 
 
+class Gate(BaseModel):
+    """What the API's own run of the evidence gate found when the run settled."""
+
+    passed: bool
+    checks: list[str]  # the checks that were applied
+    problems: list[str]
+
+
 class Findings(BaseModel):
     hypotheses: list[HypothesisVerdict]
     experiments: list[ExperimentResult]
@@ -150,27 +256,183 @@ class Findings(BaseModel):
     next_directions: list[str]
     provenance: Provenance | None = None
     media: list[Media] = []
+    gate: Gate | None = None
+
+
+class VmOut(BaseModel):
+    id: str
+    size: str
+    state: Literal["planned", "wanted", "open", "failed", "closing", "closed"]
+    error: str | None = None
+
+
+class TrackOut(BaseModel):
+    """A track as the owner sees it. Its token stays in the API."""
+
+    id: str
+    title: str
+    vm: str
+    cpus: float
+    memory_gb: int
+    gpu_shares: int
+    status: Literal["planned", "wanted", "starting", "running", "stopping", "ended"]
+    outcome: Literal["done", "failed", "stopped"] | None = None
+    failure: Failure | None = None
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+
+
+class DecisionOut(BaseModel):
+    """A change the lead made to the run's compute, with its reason."""
+
+    id: int
+    at: datetime
+    tool: str
+    reason: str
+    track: str | None = None
+    vm: str | None = None
+    gpu_shares: int | None = None  # the count a set_gpu_shares decision set
+
+
+class RequestAnswer(BaseModel):
+    approve: bool
+
+
+class PostOut(BaseModel):
+    """A post on a run's board. `track` is None for the lead; `to` is the one track a message
+    is for, or "lead"."""
+
+    id: str
+    at: datetime
+    track: str | None = None
+    kind: Literal["finding", "dataset", "request", "warning", "proposal", "message"]
+    text: str
+    to: str | None = None
+    name: str | None = None
+    answer: Literal["accepted", "merged", "jobs", "rejected"] | None = None
+
+
+class RequestOut(BaseModel):
+    """Something the lead asked for beyond the approved plan or the run's limits, and the
+    owner's answer."""
+
+    id: int
+    asked_at: datetime
+    kind: Literal["track", "gpu_shares", "gpu_seconds", "model_tokens", "web_calls"]
+    what: str
+    reason: str
+    status: Literal["waiting", "approved", "refused", "expired"]
+
+
+class RunDetail(Run):
+    id: str
+    project_id: str
+    session_id: str
+    question: str
+    plan: Plan
+    failure: Failure | None = None
+    findings: Findings | None = None
+    vms: list[VmOut] = []
+    tracks: list[TrackOut] = []
+    decisions: list[DecisionOut] = []
+    board: list[PostOut] = []
+    requests: list[RequestOut] = []
+
+
+class RunSummary(BaseModel):
+    id: str
+    session_id: str
+    question: str
+    kind: RunKind
+    status: RunStatus
+    started_at: datetime
+    ended_at: datetime | None = None
+
+
+class ModelChoice(BaseModel):
+    id: str  # what a new session names, "verda:glm-5-4"
+    provider: str
+    name: str
+
+
+class NewProject(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+
+
+class ProjectPatch(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=200)
+    archived: bool | None = None
 
 
 class ProjectSummary(BaseModel):
     id: str
-    question: str
-    status: ProjectStatus
+    name: str
+    archived: bool
     created_at: datetime
 
 
-class Project(ProjectSummary):
-    failure: Failure | None = None
+class NewSession(BaseModel):
+    model: str
+    title: str = Field("", max_length=200)
+
+
+class SessionPatch(BaseModel):
+    title: str | None = Field(None, max_length=200)
+    archived: bool | None = None
+
+
+class SessionSummary(BaseModel):
+    id: str
+    project_id: str
+    title: str
+    model: str
+    archived: bool
+    created_at: datetime
+    working: bool  # a turn of the lead is running
+
+
+class PlanVersion(BaseModel):
+    version: int
+    author: Literal["lead", "owner"]
+    status: Literal["proposed", "superseded", "approved"]
+    run_id: str | None = None
+    plan: Plan
+
+
+class Approve(BaseModel):
+    version: int  # the version the owner saw; a newer one waiting is not approved by mistake
+
+
+class Said(BaseModel):
+    """One line of a session's conversation, built from its inbox and its turns."""
+
+    kind: Literal["owner", "event", "lead", "tool", "note"]
+    text: str
+    turn: int | None = None
+
+
+class Say(BaseModel):
+    text: str = Field(min_length=1, max_length=8000)
+
+
+class SessionOut(SessionSummary):
+    conversation: list[Said] = []
+    runs: list[RunSummary] = []
+    tokens_used: int = 0
+    plan: PlanVersion | None = None  # the latest version
+
+
+class ProjectOut(ProjectSummary):
+    sessions: list[SessionSummary] = []
+    runs: list[RunSummary] = []
     sources: list[Source] = []
-    plan: Plan | None = None
-    run: Run | None = None
-    findings: Findings | None = None
 
 
 class Event(BaseModel):
     seq: int
     ts: datetime
-    source: Literal["agent", "run", "web"]  # web: the API's own log of ph web calls
+    source: Literal["agent", "run", "web"]  # web: the API's own log of atelier web calls
+    track: str | None = None
     type: str
     message: str
     experiment_id: str | None = None
@@ -180,98 +442,24 @@ class Event(BaseModel):
     gpu_seconds: float | None = None
 
 
-class NewProject(BaseModel):
-    question: str = Field(min_length=10, max_length=500)
-
-
 class DesktopOut(BaseModel):
     url: str
 
 
-# --- Graph view: GET /api/projects/{id}/graph -------------------------------------------------
+class GpuBox(BaseModel):
+    """The GPU box as its owner sees it. `managed` is false for a fixed box at GPU_HOST, which
+    the API neither starts nor stops; `problems` are doctor's from the last check."""
 
-GraphNodeKind = Literal[
-    "project", "source", "sandbox", "hypothesis", "experiment", "job", "artifact"
-]
-GraphEdgeKind = Literal["cites", "runs", "asks", "tested_by", "ran", "produced"]
-
-
-class GraphNode(BaseModel):
-    id: str  # "project", "S1", "sandbox:T1", "H1", "E1", "job:J1", "artifact:E1"
-    kind: GraphNodeKind
-    label: str
-    status: str | None = None
-    summary: str  # one line, built from recorded data only
-    stats: dict[str, float | int | str | None] = {}
+    managed: bool
+    state: Literal["off", "starting", "ready", "stopping"]
+    generation: int = 0
+    ready_at: datetime | None = None
+    busy_at: datetime | None = None
+    idle_minutes: int
+    keep_warm_until: datetime | None = None
+    problems: list[str] = []
+    error: str | None = None
 
 
-class GraphEdge(BaseModel):
-    source: str
-    target: str
-    kind: GraphEdgeKind
-
-
-class MetricSummary(BaseModel):
-    experiment_id: str
-    name: str
-    value: float
-    baseline: float | None = None
-    delta_pct: float | None = None  # (value - baseline) / |baseline| * 100
-    job_id: str | None = None
-
-
-class TrainingSummary(BaseModel):
-    """One GPU job: what it ran, how long, what it measured and wrote."""
-
-    job_id: str
-    experiment_id: str
-    status: Literal["running", "done", "failed"]
-    exit_code: int | None = None
-    command: str | None = None
-    started_at: datetime | None = None
-    ended_at: datetime | None = None
-    gpu_seconds: float = 0
-    metrics: list[MetricSummary] = []
-    output_files: int = 0
-    output_bytes: int = 0
-    summary: str
-
-
-class Artifact(BaseModel):
-    experiment_id: str
-    size: int
-    sha256: str
-    path: str  # on the CPU host, under ARTIFACTS_DIR
-
-
-class SandboxSummary(BaseModel):
-    """One research sandbox (track): one Boat VM and its agent."""
-
-    id: str  # "T1"
-    status: RunStatus
-    started_at: datetime
-    ended_at: datetime | None = None
-    duration_seconds: float
-    gpu_seconds: float
-    gpu_budget_seconds: int
-    jobs_total: int
-    jobs_done: int
-    jobs_failed: int
-    experiments_total: int
-    experiments_done: int
-    web_calls: int = 0
-    verdicts: dict[str, int] = {}  # supported / refuted / inconclusive -> count
-    best: list[MetricSummary] = []  # each experiment's metric with the largest change vs baseline
-    artifacts: int = 0
-    summary: str
-
-
-class Graph(BaseModel):
-    project_id: str
-    question: str
-    status: ProjectStatus
-    generated_at: datetime
-    nodes: list[GraphNode]
-    edges: list[GraphEdge]
-    sandboxes: list[SandboxSummary]
-    trainings: list[TrainingSummary]
+class KeepWarm(BaseModel):
+    hours: int = Field(ge=0, le=12)

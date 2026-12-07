@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
@@ -15,6 +16,7 @@ SCHEMA_DIR = Path(__file__).parent / "schema"
 SUPPORTED = (1,)
 MAX_BYTES = 20 * 1024 * 1024
 TEXT_MEDIA = {".txt", ".json", ".csv"}
+CODE_MAX = 5 * 1024 * 1024
 # Bundles are public. This is a heuristic for the common key shapes (Anthropic, OpenAI, Hugging Face,
 # GitHub, AWS, bearer tokens, private keys), not a scanner: a key in another shape gets through.
 _KEYS = (
@@ -77,6 +79,26 @@ def _errors(schema: dict, value, where: str) -> list[str]:
     return out
 
 
+TIME_FIELDS = {"created_at", "started_at", "ended_at", "approved_at", "ts"}
+
+
+def _time_problems(value, where: str) -> list[str]:
+    """The schema's time pattern admits 2026-02-30, hour 25 and +99:99; readers that sort by time
+    parse them and fail, so a value fromisoformat refuses is a problem here."""
+    problems = []
+    items = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else ()
+    for key, child in items:
+        path = f"{where}/{key}"
+        if key in TIME_FIELDS and isinstance(child, str):
+            try:
+                datetime.fromisoformat(child)
+            except ValueError:
+                problems.append(f"{path}: {child!r} is not a time")
+        else:
+            problems += _time_problems(child, path)
+    return problems
+
+
 def _event_problems(events_path: Path, version: int) -> list[str]:
     problems = []
     schema = _schema("event", version)
@@ -97,30 +119,65 @@ def _event_problems(events_path: Path, version: int) -> list[str]:
         if _has_secret(event):
             problems.append(secret)
         problems += _errors(schema, event, f"events.jsonl line {n}")
+        problems += _time_problems(event, f"events.jsonl line {n}")
         if isinstance(event, dict) and event.get("seq") != n:
             problems.append(f"events.jsonl line {n}: seq is {event.get('seq')!r}, expected {n}")
     return problems
 
 
+def _read_listed(run_dir: Path, kind: str, listed: str) -> tuple[bytes | None, str | None]:
+    """A listed file's bytes, or the problem that stops it being read."""
+    f = (run_dir / listed).resolve()
+    # A contributed bundle must not make the validator read a file outside its own folder.
+    if not f.is_relative_to(run_dir.resolve()):
+        return None, f"{kind}: {listed!r} points outside the bundle"
+    if not f.is_file():
+        return None, f"{kind}: {listed!r} is listed but the file is missing"
+    return f.read_bytes(), None
+
+
 def _media_problems(run_dir: Path, media: list) -> list[str]:
     problems = []
-    root = run_dir.resolve()
     for m in media:
         if not isinstance(m, dict):
             continue
         listed = str(m.get("path", ""))
-        f = (run_dir / listed).resolve()
-        # A contributed bundle must not make the validator read a file outside its own folder.
-        if not f.is_relative_to(root):
-            problems.append(f"media: {listed!r} points outside the bundle")
-        elif not f.is_file():
-            problems.append(f"media: {listed!r} is listed but the file is missing")
-        else:
-            data = f.read_bytes()
-            if hashlib.sha256(data).hexdigest() != m.get("sha256"):
-                problems.append(f"media: {listed!r} does not match its sha256")
-            if f.suffix.lower() in TEXT_MEDIA and SECRETS.search(data.decode("utf-8", errors="replace")):
-                problems.append(f"media: {listed!r} looks like it contains a secret")
+        data, problem = _read_listed(run_dir, "media", listed)
+        if data is None:
+            problems.append(problem)
+            continue
+        if hashlib.sha256(data).hexdigest() != m.get("sha256"):
+            problems.append(f"media: {listed!r} does not match its sha256")
+        if Path(listed).suffix.lower() in TEXT_MEDIA and SECRETS.search(data.decode("utf-8", errors="replace")):
+            problems.append(f"media: {listed!r} looks like it contains a secret")
+    return problems
+
+
+def _code_problems(run_dir: Path, code: list) -> list[str]:
+    problems = []
+    total = 0
+    for c in code:
+        if not isinstance(c, dict):
+            continue
+        listed = str(c.get("path", ""))
+        data, problem = _read_listed(run_dir, "code", listed)
+        if data is None:
+            problems.append(problem)
+            continue
+        total += len(data)
+        if hashlib.sha256(data).hexdigest() != c.get("sha256"):
+            problems.append(f"code: {listed!r} does not match its sha256")
+        if len(data) != c.get("bytes"):
+            problems.append(f"code: {listed!r} is {len(data)} bytes, not the {c.get('bytes')} listed")
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            problems.append(f"code: {listed!r} is not UTF-8 text")
+            continue
+        if SECRETS.search(text):
+            problems.append(f"code: {listed!r} looks like it contains a secret")
+    if total > CODE_MAX:
+        problems.append(f"code/ holds {total} bytes; the limit is {CODE_MAX}")
     return problems
 
 
@@ -157,6 +214,7 @@ def _check(run_dir: Path) -> list[str]:
         return [f"bundle.json has schema_version {version!r}; this validator reads {list(SUPPORTED)}"]
 
     problems = _errors(_schema("bundle", version), bundle, "bundle.json")
+    problems += _time_problems(bundle, "bundle.json")
     if bundle.get("id") != run_dir.name:
         problems.append(f"bundle.json: id {bundle.get('id')!r} does not match the folder name {run_dir.name!r}")
 
@@ -169,12 +227,17 @@ def _check(run_dir: Path) -> list[str]:
     media = bundle.get("media")
     problems += _media_problems(run_dir, media if isinstance(media, list) else [])
 
-    allowed = {"bundle.json", "events.jsonl"} | {m["path"] for m in media or [] if isinstance(m, dict) and "path" in m}
+    code = bundle.get("code")
+    code = code if isinstance(code, list) else []
+    problems += _code_problems(run_dir, code)
+
+    listed = [m for m in media or [] if isinstance(m, dict)] + [c for c in code if isinstance(c, dict)]
+    allowed = {"bundle.json", "events.jsonl"} | {m["path"] for m in listed if "path" in m}
     present = [f for f in files if f.is_file()]
     for f in present:
         rel = f.relative_to(run_dir).as_posix()
         if rel not in allowed:
-            problems.append(f"{rel}: is not listed in bundle.json media, and a bundle holds nothing else")
+            problems.append(f"{rel}: is not listed in bundle.json media or code, and a bundle holds nothing else")
     total = sum(f.stat().st_size for f in present)
     if total > MAX_BYTES:
         problems.append(f"the bundle is {total} bytes; the limit is {MAX_BYTES}")

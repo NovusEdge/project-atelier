@@ -1,13 +1,14 @@
 from datetime import UTC, datetime
 
 import pytest
+from conftest import add_run
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
+from test_tracks import TWO_TRACKS
 
-from app import fixtures
 from app.db import get_engine
 from app.main import app
-from app.models import EventRow, ProjectRow, RunRow
+from app.models import BoardRow, DecisionRow, EventRow, RequestRow, TrackRow, VmRow
 from app.runlog import findings_from
 
 RESULTS = {
@@ -55,70 +56,15 @@ def test_findings_carry_report_and_provenance():
     assert f.provenance.metrics[0].id == "E1:exact_match"
 
 
-def test_findings_reject_a_bad_verdict():
-    bad = {**RESULTS, "hypotheses": [{"id": "H1", "verdict": "probably", "evidence": "x"}]}
-    with pytest.raises(ValueError):
-        findings_from(bad, "", [])
-
-
 @pytest.fixture
 def client(database):
     with TestClient(app) as c:
         yield c
 
 
-def _planned(pid: str = "p1") -> str:
-    with Session(get_engine()) as s:
-        s.add(
-            ProjectRow(
-                id=pid,
-                question="q?",
-                status="planned",
-                sources=[],
-                plan=fixtures.PLAN.model_dump(mode="json"),
-            )
-        )
-        s.commit()
-    return pid
-
-
-def test_approve_starts_a_run_with_the_plans_gpu_budget(client):
-    pid = _planned()
-    r = client.post(f"/api/projects/{pid}/approve")
-    assert r.status_code == 200, r.text
-    assert r.json()["status"] == "running"
-    run = r.json()["run"]
-    assert run["gpu_budget_seconds"] == fixtures.PLAN.limits.gpu_budget_seconds
-    with Session(get_engine()) as s:
-        assert len(s.query(RunRow).one().web_token) == 48  # ph web's bearer for this run
-    # A second approve (a double click) returns the same project and starts nothing more.
-    again = client.post(f"/api/projects/{pid}/approve")
-    assert again.status_code == 200 and again.json()["run"] == run
-    with Session(get_engine()) as s:
-        assert s.query(RunRow).count() == 1
-
-
-def test_approve_reads_a_plan_stored_when_plans_still_carried_credits(client):
-    with Session(get_engine()) as s:
-        plan = {**fixtures.PLAN.model_dump(mode="json"), "est_credits": 24, "reserve_credits": 29}
-        s.add(ProjectRow(id="old", question="q?", status="planned", sources=[], plan=plan))
-        s.commit()
-    r = client.post("/api/projects/old/approve")
-    assert r.status_code == 200, r.text
-    assert r.json()["run"]["gpu_budget_seconds"] == fixtures.PLAN.limits.gpu_budget_seconds
-
-
 def test_events_after_a_seq_in_order(client):
-    pid = _planned()
+    add_run()
     with Session(get_engine()) as s:
-        s.add(
-            RunRow(
-                id="r1",
-                project_id=pid,
-                status="running",
-                gpu_budget_seconds=60,
-            )
-        )
         for seq, src in ((1, "run"), (1, "agent"), (2, "run")):
             s.add(
                 EventRow(
@@ -131,9 +77,9 @@ def test_events_after_a_seq_in_order(client):
             )
         s.commit()
     # seq is one cursor across both sources, in insertion order.
-    events = client.get(f"/api/projects/{pid}/events", params={"after": 2}).json()
+    events = client.get("/api/runs/r1/events", params={"after": 2}).json()
     assert [(e["seq"], e["source"], e["message"]) for e in events] == [(3, "run", "run2")]
-    assert len(client.get(f"/api/projects/{pid}/events").json()) == 3
+    assert len(client.get("/api/runs/r1/events").json()) == 3
 
 
 def test_provenance_metrics_come_from_recorded_events_not_the_agents_file():
@@ -169,9 +115,87 @@ def test_provenance_metrics_come_from_recorded_events_not_the_agents_file():
     assert f.experiments[0].metrics[0].job_id == "J2"
 
 
-def test_gpu_key_file_ends_with_one_newline():
-    from app.workflows import gpu_key_file
+def test_findings_keep_the_file_and_keys_a_metric_was_read_from():
+    artifact = {
+        "path": "out/score.json",
+        "sha256": "ab" * 32,
+        "key": "r16.exact",
+        "baseline_key": "base.exact",
+    }
+    event = {
+        "type": "metric",
+        "id": "E1:em",
+        "experiment_id": "E1",
+        "name": "em",
+        "value": 0.862,
+        "baseline": 0.412,
+        "job_id": "J2",
+        "artifact": artifact,
+    }
+    hostile = {**event, "id": "E1:em2", "artifact": "out/s.json"}
+    f = findings_from({"experiments": []}, "", [JOB], [event, hostile])
+    assert [m.artifact for m in f.provenance.metrics] == [artifact, None]
 
-    pem = "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----"
-    assert gpu_key_file(pem) == pem + "\n"  # .env loaders drop it; ssh refuses the key without it
-    assert gpu_key_file(pem + "\n\n") == pem + "\n"
+
+def test_a_runs_detail_shows_its_vms_its_tracks_and_the_leads_reasons(client):
+    add_run(status="running", plan=TWO_TRACKS)
+    with Session(get_engine()) as s:
+        s.get(VmRow, ("r1", "V1")).state = "open"
+        t2 = s.get(TrackRow, ("r1", "T2"))
+        t2.status, t2.outcome = "ended", "stopped"
+        t2.failure = {"stage": "run", "service": "lead", "message": "Order is settled."}
+        s.add(
+            DecisionRow(
+                run_id="r1", tool="stop_agent", reason="Order is settled.", detail={"track": "T2"}
+            )
+        )
+        s.add(
+            DecisionRow(
+                run_id="r1",
+                tool="set_gpu_shares",
+                reason="Slow.",
+                detail={"track": "T1", "before": 2, "shares": 1},
+            )
+        )
+        s.add(
+            EventRow(
+                run_id="r1",
+                source="run",
+                seq=1,
+                track="T2",
+                ts=datetime.now(UTC),
+                payload={"type": "track", "message": "T2 ended: stopped"},
+            )
+        )
+        s.commit()
+    run = client.get("/api/runs/r1").json()
+    assert [(v["id"], v["size"], v["state"]) for v in run["vms"]] == [("V1", "default", "open")]
+    assert [(t["id"], t["status"], t["outcome"]) for t in run["tracks"]] == [
+        ("T1", "running", None),
+        ("T2", "ended", "stopped"),
+    ]
+    assert run["tracks"][1]["failure"]["message"] == "Order is settled."
+    assert "token" not in run["tracks"][0]  # a track's token never leaves the API
+    assert [(d["tool"], d["track"], d["gpu_shares"]) for d in run["decisions"]] == [
+        ("stop_agent", "T2", None),
+        ("set_gpu_shares", "T1", 1),
+    ]
+    assert run["decisions"][0]["reason"] == "Order is settled."
+    assert client.get("/api/runs/r1/events").json()[-1]["track"] == "T2"
+
+
+def test_a_runs_detail_shows_its_board_and_what_waits_for_the_owner(client):
+    add_run(status="running")
+    with Session(get_engine()) as s:
+        s.add(BoardRow(run_id="r1", track="T1", kind="finding", text="Loss fell."))
+        s.add(
+            RequestRow(run_id="r1", kind="web_calls", detail={"amount": 30}, reason="More reading.")
+        )
+        s.commit()
+    run = client.get("/api/runs/r1").json()
+    assert [(p["id"], p["track"], p["kind"], p["text"]) for p in run["board"]] == [
+        ("B1", "T1", "finding", "Loss fell.")
+    ]
+    assert [(r["id"], r["what"], r["status"]) for r in run["requests"]] == [
+        (1, "30 more web calls, 7 of them paid", "waiting")
+    ]

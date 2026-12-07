@@ -1,7 +1,7 @@
 {"schema_version": 1, "seq": 1, "ts": "2026-12-01T11:01:00Z", "track": "T1", "source": "agent", "type": "tool", "message": "{\"command\": \"cat plan.json\"}", "name": "Bash"}
-{"schema_version": 1, "seq": 2, "ts": "2026-12-01T11:01:04Z", "track": "T1", "source": "web", "type": "web", "message": "J1 ph web search 'curriculum order small language models' --n 5: 5 results", "job_id": "J1"}
-{"schema_version": 1, "seq": 3, "ts": "2026-12-01T11:01:08Z", "track": "T1", "source": "web", "type": "web", "message": "J2 ph web fetch https://example.org/sources/1: 4,210 characters", "job_id": "J2"}
-{"schema_version": 1, "seq": 4, "ts": "2026-12-01T11:01:12Z", "track": "T1", "source": "web", "type": "web", "message": "J3 ph web fetch https://example.org/sources/2: 3,870 characters", "job_id": "J3"}
+{"schema_version": 1, "seq": 2, "ts": "2026-12-01T11:01:04Z", "track": "T1", "source": "web", "type": "web", "message": "J1 atelier web search 'curriculum order small language models' --n 5: 5 results", "job_id": "J1"}
+{"schema_version": 1, "seq": 3, "ts": "2026-12-01T11:01:08Z", "track": "T1", "source": "web", "type": "web", "message": "J2 atelier web fetch https://example.org/sources/1: 4,210 characters", "job_id": "J2"}
+{"schema_version": 1, "seq": 4, "ts": "2026-12-01T11:01:12Z", "track": "T1", "source": "web", "type": "web", "message": "J3 atelier web fetch https://example.org/sources/2: 3,870 characters", "job_id": "J3"}
 {"schema_version": 1, "seq": 5, "ts": "2026-12-01T11:01:16Z", "track": "T1", "source": "agent", "type": "text", "message": "Both sources train on a dataset this run does not have. I will not start E1 or E2."}
 {"schema_version": 1, "seq": 6, "ts": "2026-12-01T11:01:24Z", "track": "T1", "source": "agent", "type": "tool", "message": "report.md", "name": "Write"}
 {"schema_version": 1, "seq": 7, "ts": "2026-12-01T11:01:26Z", "track": "T1", "source": "run", "type": "finished", "message": "results and report passed the provenance and citation checks"}

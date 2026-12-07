@@ -47,7 +47,12 @@ async def test_create_posts_labels_then_polls_until_ready(calls):
         ("GET", "/api/v1/sandboxes/bx_1"),
         ("GET", "/api/v1/sandboxes/bx_1"),
     ]
-    assert body(log[0]) == {"ttlSeconds": 3600, "labels": {"project": "p1"}}
+    assert body(log[0]) == {
+        "ttlSeconds": 3600,
+        "labels": {"project": "p1"},
+        "type": "default",
+        "noEnv": True,
+    }
     assert log[0].headers["authorization"] == "Bearer k-secret"
 
 
@@ -81,26 +86,6 @@ async def test_exec_omits_unset_env_and_stdin(calls):
     answers[("POST", "/api/v1/sandboxes/bx_1/commands")] = [(200, {"exitCode": 0, "stdout": ""})]
     await boat.exec("bx_1", "true")
     assert body(log[0]) == {"command": "true", "user": "root", "timeoutSeconds": 30}
-
-
-async def test_start_detached_returns_process_id(calls):
-    log, answers = calls
-    answers[("POST", "/api/v1/sandboxes/bx_1/commands")] = [
-        (200, {"type": "command.started", "processId": "proc_9"})
-    ]
-    assert await boat.start_detached("bx_1", "sleep 5", user="ph", env={"K": "v"}) == "proc_9"
-    assert body(log[0]) == {"command": "sleep 5", "user": "ph", "detached": True, "env": {"K": "v"}}
-
-
-async def test_read_file_runs_tail_head_as_root_and_returns_bytes(calls):
-    log, answers = calls
-    answers[("POST", "/api/v1/sandboxes/bx_1/commands")] = [
-        (200, {"exitCode": 0, "stdout": "héllo"})
-    ]
-    assert await boat.read_file("bx_1", "/work/events.jsonl", 10, 100) == "héllo".encode()
-    sent = body(log[0])
-    assert sent["command"] == "tail -c +11 /work/events.jsonl 2>/dev/null | head -c 100"
-    assert sent["user"] == "root"
 
 
 async def test_upload_pipes_base64_through_stdin(calls):
@@ -150,3 +135,10 @@ async def test_stop_deletes_with_confirm_header_and_ignores_404(calls):
     await boat.stop("bx_1")
     assert log[0].headers["x-ascii-confirm-delete"] == "bx_1"
     await boat.stop("bx_gone")  # unmocked path answers 404
+
+
+async def test_a_commands_request_waits_as_long_as_the_command_may_run(calls):
+    log, answers = calls
+    answers[("POST", "/api/v1/sandboxes/bx_1/commands")] = [(200, {"exitCode": 0})]
+    await boat.exec("bx_1", "true", timeout=180)
+    assert log[0].extensions["timeout"]["read"] == 195

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Cart-pole simulation for one experiment, on this VM's CPU (no GPU job):
-#   ph run <exp> -- bash sim.sh [--render] [CONFIG.json]
+#   atelier run <exp> -- bash sim.sh [--render] [CONFIG.json]
 # Runs sim.gd on CONFIG (default sim.json) and writes its metrics to out/<CONFIG name>.json, so
 # each configuration of an experiment keeps its own file. With --render it also writes the run as
 # a video, out/<CONFIG name>.mp4. Godot renders only with a display, so the video comes from its
@@ -23,7 +23,7 @@ done
 out="out/$(basename "$config" .json)"
 mkdir -p out
 
-# Godot is fetched on first use into ph's cache, checked against its published SHA-512, with only
+# Godot is fetched on first use into atelier's cache, checked against its published SHA-512, with only
 # python3 and coreutils, so runs that never simulate never download it.
 GODOT=Godot_v4.7-stable_linux.x86_64
 GODOT_SHA512=b639ca9c1ddea39bb3df89bd5283a51ca6047467abe6b25e9436566f2b2082ede633025073989ecf39c7d5d3c2493d80ea13e3af6dd5e261bbf89e462d6d2214
@@ -50,10 +50,7 @@ fi
 if [ "$render" = 1 ]; then
   echo "sim.sh: rendering on $(nproc) CPUs" >&2
   if ! { command -v xvfb-run && command -v ffmpeg; } >/dev/null; then
-    sudo -n /opt/ph/install-sim-tools >&2 || true
-  fi
-  if ! { command -v xvfb-run && command -v ffmpeg; } >/dev/null; then
-    echo "sim.sh: Xvfb and ffmpeg did not install, so this run writes metrics without a video" >&2
+    echo "sim.sh: Xvfb and ffmpeg are not in this image, so this run writes metrics without a video" >&2
     render=0
   fi
 fi

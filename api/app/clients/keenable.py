@@ -1,6 +1,9 @@
 """Keenable search and fetch. Field names are the ones the map spike observed."""
 
 import asyncio
+import math
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 
 import httpx
 
@@ -28,8 +31,24 @@ async def _post(path: str, body: dict) -> dict:
                         msg = r.text
                     raise KeenableError(f"{r.status_code}: {str(msg)[:300]}")
                 return r.json()
-            await asyncio.sleep(float(r.headers.get("retry-after", "1")))
+            await asyncio.sleep(retry_wait(r.headers.get("retry-after")))
     raise AssertionError("unreachable")
+
+
+def retry_wait(header: str | None) -> float:
+    """Seconds to wait before the retry. Retry-After is a number of seconds or an HTTP date;
+    anything else waits 1 second, and no answer makes the agent wait more than 10."""
+    if header is None:
+        return 1.0
+    try:
+        wait = float(header)
+    except ValueError:
+        try:
+            # A date without a zone parses naive, and subtracting it raises TypeError.
+            wait = (parsedate_to_datetime(header) - datetime.now(UTC)).total_seconds()
+        except (TypeError, ValueError):
+            return 1.0
+    return min(max(wait, 0.0), 10.0) if math.isfinite(wait) else 1.0
 
 
 async def search(query: str, n: int = 8, as_of: str | None = None) -> list[dict]:

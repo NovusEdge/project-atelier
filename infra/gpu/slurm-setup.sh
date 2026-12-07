@@ -11,8 +11,69 @@ SHARDS_PER_GPU=${SHARDS_PER_GPU:-4}
 MAX_MINUTES=${MAX_MINUTES:-1440}  # a backstop; each job ends at its own timeout
 
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y -qq --no-install-recommends slurm-wlm munge >/dev/null
+# The packages are kept on the cache volume, so every box after the first installs them offline.
+# They install as root, so they sit beside /data on the volume, never inside it: a job mounts
+# /data read-write and could plant a package there that every later box would install.
+if mountpoint -q "${PH_CACHE:-/mnt/cache}"; then
+  default_debs="${PH_CACHE:-/mnt/cache}/apt/slurm"
+else
+  default_debs=/var/cache/atelier/slurm
+fi
+debs=${PH_DEBS_DIR:-$default_debs}
+
+# A new box runs apt in the background for its first minutes (cloud-init, unattended upgrades): the
+# first live boot failed on /var/lib/apt/lists/lock. Waiting on the locks is apt-get's own job;
+# the retry covers the lists lock, which DPkg::Lock::Timeout does not.
+apt_wait() {
+  for _ in $(seq 60); do
+    apt-get -o DPkg::Lock::Timeout=300 "$@" && return 0
+    sleep 5
+  done
+  return 1
+}
+
+# The kept set is trusted only while every file is the one downloaded: SHA256SUMS is written at
+# download time and lists exactly the .deb files present.
+kept_set_is_intact() {
+  [ -s "$debs/SHA256SUMS" ] || return 1
+  (cd "$debs" && sha256sum -c --quiet SHA256SUMS >/dev/null 2>&1 &&
+    [ "$(ls -- *.deb 2>/dev/null)" = "$(awk '{print $2}' SHA256SUMS)" ])
+}
+
+# By name, from the kept folder as apt's archive cache. Naming the .deb files fails under
+# --no-download: apt prefers the repository's copy of a package at the same version over the file
+# and then has nothing to fetch it with ("Unable to fetch some archives").
+install_kept_set() {
+  apt_wait install -y -qq --no-download --no-install-recommends \
+    -o Dir::Cache::archives="$debs" slurm-wlm munge >/dev/null
+}
+
+# A set that is missing, altered or no longer installs (Verda changed its image) is fetched again
+# into a folder of its own and swapped in only once complete, so a failure here, a lock included,
+# never costs the kept packages.
+fetch_set() {
+  rm -rf "$debs.new" && mkdir -p "$debs.new/partial"
+  apt_wait update -qq
+  apt_wait install -y -qq --no-install-recommends --download-only \
+    -o Dir::Cache::archives="$debs.new" slurm-wlm munge >/dev/null
+  (cd "$debs.new" && sha256sum -- *.deb > SHA256SUMS)
+  rm -rf "$debs" && mv "$debs.new" "$debs"
+}
+
+keep_slurm_packages() {
+  mkdir -p "$(dirname "$debs")"
+  if kept_set_is_intact && install_kept_set; then
+    return
+  fi
+  fetch_set
+  install_kept_set
+}
+
+case "${1:-}" in
+  --debs-dir) echo "$debs"; exit 0 ;;
+  --debs-only) keep_slurm_packages; exit 0 ;;
+esac
+keep_slurm_packages
 
 [ -s /etc/munge/munge.key ] || { dd if=/dev/urandom bs=1 count=1024 of=/etc/munge/munge.key 2>/dev/null; }
 chown munge:munge /etc/munge/munge.key && chmod 400 /etc/munge/munge.key

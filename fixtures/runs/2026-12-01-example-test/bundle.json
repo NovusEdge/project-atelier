@@ -101,7 +101,7 @@
   "limits": {
    "gpu_budget_seconds": 600,
    "cpu_job_seconds": 600,
-   "jobs_per_experiment": 4,
+   "jobs_per_experiment": 3,
    "identical_failures": 2,
    "agent_turns": 60,
    "wall_clock_seconds": 1500,
@@ -141,8 +141,20 @@
    "track_id": "T1",
    "kind": "sim",
    "command": "python episodes.py --controller tuned --episodes 25000 --seed 0",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    {
+     "path": "episodes.py",
+     "sha256": "e617348bd79b73bb6db7c5e0ae7b1a7de2ae6c070ce01d1ace72bb497e66269e",
+     "bytes": 363
+    }
+   ],
+   "outputs": [
+    {
+     "path": "E1/out/seed0.json",
+     "sha256": "8b2eaa5c425d9b43956b950520eca73d369f5656630780c1a9207938c4514d28",
+     "bytes": 37
+    }
+   ],
    "exit_code": 0,
    "gpu_seconds": 0.0,
    "started_at": "2026-12-01T12:01:05Z",
@@ -155,8 +167,20 @@
    "track_id": "T1",
    "kind": "sim",
    "command": "python episodes.py --controller tuned --episodes 25000 --seed 1",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    {
+     "path": "episodes.py",
+     "sha256": "e617348bd79b73bb6db7c5e0ae7b1a7de2ae6c070ce01d1ace72bb497e66269e",
+     "bytes": 363
+    }
+   ],
+   "outputs": [
+    {
+     "path": "E1/out/seed1.json",
+     "sha256": "231341a014ac60421274b476a11530fec5d262b93c85c5f3bd0fd57facb74988",
+     "bytes": 41
+    }
+   ],
    "exit_code": 0,
    "gpu_seconds": 0.0,
    "started_at": "2026-12-01T12:01:26Z",
@@ -169,8 +193,20 @@
    "track_id": "T1",
    "kind": "sim",
    "command": "python episodes.py --controller tuned --episodes 25000 --seed 2",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    {
+     "path": "episodes.py",
+     "sha256": "e617348bd79b73bb6db7c5e0ae7b1a7de2ae6c070ce01d1ace72bb497e66269e",
+     "bytes": 363
+    }
+   ],
+   "outputs": [
+    {
+     "path": "E1/out/seed2.json",
+     "sha256": "3690b94b32cfece7527117191203941e20ce54bea2ea1036bfd2b74571a2960a",
+     "bytes": 41
+    }
+   ],
    "exit_code": 0,
    "gpu_seconds": 0.0,
    "started_at": "2026-12-01T12:01:47Z",
@@ -179,26 +215,24 @@
   },
   {
    "id": "J4",
-   "experiment_id": "E1",
-   "track_id": "T1",
-   "kind": "cpu",
-   "command": "python mean.py success_rate",
-   "inputs": [],
-   "outputs": [],
-   "exit_code": 0,
-   "gpu_seconds": 0.0,
-   "started_at": "2026-12-01T12:02:08Z",
-   "ended_at": "2026-12-01T12:02:10Z",
-   "log_tail": []
-  },
-  {
-   "id": "J5",
    "experiment_id": "E2",
    "track_id": "T1",
    "kind": "sim",
    "command": "python episodes.py --controller tuned --episodes 25000 --seed 0 --measure force",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    {
+     "path": "episodes.py",
+     "sha256": "e617348bd79b73bb6db7c5e0ae7b1a7de2ae6c070ce01d1ace72bb497e66269e",
+     "bytes": 363
+    }
+   ],
+   "outputs": [
+    {
+     "path": "E2/out/seed0.json",
+     "sha256": "2ffa63ff36d9bfc999eb984eca1f948345e5bd301599d37278ead0ef6303a43a",
+     "bytes": 40
+    }
+   ],
    "exit_code": 0,
    "gpu_seconds": 0.0,
    "started_at": "2026-12-01T12:02:15Z",
@@ -206,13 +240,25 @@
    "log_tail": []
   },
   {
-   "id": "J6",
+   "id": "J5",
    "experiment_id": "E2",
    "track_id": "T1",
    "kind": "sim",
    "command": "python episodes.py --controller tuned --episodes 25000 --seed 1 --measure force",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    {
+     "path": "episodes.py",
+     "sha256": "e617348bd79b73bb6db7c5e0ae7b1a7de2ae6c070ce01d1ace72bb497e66269e",
+     "bytes": 363
+    }
+   ],
+   "outputs": [
+    {
+     "path": "E2/out/seed1.json",
+     "sha256": "4c804388154d8596848334300cd2c8e4e77f30cf84894d1bd769775bd7c9d1a3",
+     "bytes": 41
+    }
+   ],
    "exit_code": 0,
    "gpu_seconds": 0.0,
    "started_at": "2026-12-01T12:02:36Z",
@@ -220,31 +266,29 @@
    "log_tail": []
   },
   {
-   "id": "J7",
+   "id": "J6",
    "experiment_id": "E2",
    "track_id": "T1",
    "kind": "sim",
    "command": "python episodes.py --controller tuned --episodes 25000 --seed 2 --measure force",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    {
+     "path": "episodes.py",
+     "sha256": "e617348bd79b73bb6db7c5e0ae7b1a7de2ae6c070ce01d1ace72bb497e66269e",
+     "bytes": 363
+    }
+   ],
+   "outputs": [
+    {
+     "path": "E2/out/seed2.json",
+     "sha256": "4ca542055be6d492535dcdeb0596de0af0fdcdb4d12be7e16c318f5a0d7bffce",
+     "bytes": 41
+    }
+   ],
    "exit_code": 0,
    "gpu_seconds": 0.0,
    "started_at": "2026-12-01T12:02:57Z",
    "ended_at": "2026-12-01T12:03:17Z",
-   "log_tail": []
-  },
-  {
-   "id": "J8",
-   "experiment_id": "E2",
-   "track_id": "T1",
-   "kind": "cpu",
-   "command": "python mean.py mean_abs_force",
-   "inputs": [],
-   "outputs": [],
-   "exit_code": 0,
-   "gpu_seconds": 0.0,
-   "started_at": "2026-12-01T12:03:18Z",
-   "ended_at": "2026-12-01T12:03:20Z",
    "log_tail": []
   }
  ],
@@ -274,20 +318,12 @@
    "job_id": "J3"
   },
   {
-   "id": "E1:success_rate",
-   "experiment_id": "E1",
-   "name": "success_rate",
-   "value": 0.99996,
-   "baseline": 0.0,
-   "job_id": "J4"
-  },
-  {
    "id": "E2:mean_abs_force_seed0",
    "experiment_id": "E2",
    "name": "mean_abs_force_seed0",
    "value": 2.91,
    "baseline": 4.2,
-   "job_id": "J5"
+   "job_id": "J4"
   },
   {
    "id": "E2:mean_abs_force_seed1",
@@ -295,7 +331,7 @@
    "name": "mean_abs_force_seed1",
    "value": 2.88,
    "baseline": 4.18,
-   "job_id": "J6"
+   "job_id": "J5"
   },
   {
    "id": "E2:mean_abs_force_seed2",
@@ -303,15 +339,7 @@
    "name": "mean_abs_force_seed2",
    "value": 2.95,
    "baseline": 4.22,
-   "job_id": "J7"
-  },
-  {
-   "id": "E2:mean_abs_force",
-   "experiment_id": "E2",
-   "name": "mean_abs_force",
-   "value": 2.913,
-   "baseline": 4.2,
-   "job_id": "J8"
+   "job_id": "J6"
   }
  ],
  "verdicts": [
@@ -319,18 +347,18 @@
    "hypothesis_id": "H1",
    "verdict": "inconclusive",
    "computed": true,
-   "evidence": "Mean gain 0.99996 over 3 seeds [E1:success_rate]: under the 1.0 that supported needs, over the 0.5 that refuted needs.",
-   "agent_note": "Three episodes in 75,000 fell. In practice the controller holds, but the rule asks for every episode."
+   "evidence": "Mean gain 0.99996 against untuned over 3 seeds ([E1:success_rate_seed0], [E1:success_rate_seed1], [E1:success_rate_seed2]): under the 1.0 that supported needs, over the 0.5 that refuted needs.",
+   "agent_note": "A few episodes fell on two of the seeds. In practice the controller holds, but the rule asks for every episode."
   },
   {
    "hypothesis_id": "H2",
    "verdict": "supported",
    "computed": true,
-   "evidence": "Mean gain 1.287 over 3 seeds [E2:mean_abs_force], and every seed improved: over the 0.5 that supported needs.",
+   "evidence": "Mean gain 1.287 against untuned over 3 seeds ([E2:mean_abs_force_seed0], [E2:mean_abs_force_seed1], [E2:mean_abs_force_seed2]), and every seed improved: at or over the 0.5 that supported needs.",
    "agent_note": null
   }
  ],
- "report_md": "# Example: a test run with pass rules\n\nThis is an example run. Nothing in it was measured.\n\nThe pass rules were frozen when the plan was approved, and the verdicts below were computed from them.\n\n- H1 is inconclusive. The tuned controller balanced the pole in 74,997 of 75,000 episodes, a mean of 0.99996 [E1:success_rate]. The rule asks for a gain of 1.0 over a controller that never balances.\n- H2 is supported. The mean force fell from 4.2 to 2.913 [E2:mean_abs_force], and it fell on every seed.\n\nThe method follows the one source [S1].\n",
+ "report_md": "# Example: a test run with pass rules\n\nThis is an example run. Nothing in it was measured.\n\nThe pass rules were frozen when the plan was approved, and the verdicts below were computed from them.\n\n- H1 is inconclusive. Of the 25000 episodes of each seed in E1, the tuned controller balanced the pole in a share of [E1:success_rate_seed0], [E1:success_rate_seed1] and [E1:success_rate_seed2]. The rule asks for a mean gain of 1.0 over a controller that never balances.\n- H2 is supported. In E2 the mean force was [E2:mean_abs_force_seed0], [E2:mean_abs_force_seed1] and [E2:mean_abs_force_seed2], under the untuned controller's on every seed.\n\nThe method follows the one source [S1].\n",
  "next_directions": [
   "Look at the three episodes that fell."
  ],
@@ -344,5 +372,17 @@
   "tokens_out": 2480,
   "wall_seconds": 155.0
  },
- "media": []
+ "media": [],
+ "license": null,
+ "node": null,
+ "fork_of": null,
+ "reproduces": null,
+ "reproduction": null,
+ "code": [
+  {
+   "path": "code/episodes.py",
+   "sha256": "e617348bd79b73bb6db7c5e0ae7b1a7de2ae6c070ce01d1ace72bb497e66269e",
+   "bytes": 363
+  }
+ ]
 }

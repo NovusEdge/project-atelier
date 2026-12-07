@@ -1,4 +1,5 @@
-// Fails when the record page or any run page is wider than a 390 px screen.
+// Fails when the record page, any run page, or, while `just api` runs, any page of the node's
+// projects and sessions is wider than a 390 px screen.
 //
 //     node scripts/check-width.mjs [http://localhost:5173]
 //
@@ -11,6 +12,19 @@ import { join } from "node:path";
 
 const base = process.argv[2] ?? "http://localhost:5173";
 const WIDTH = 390;
+// The node's owner login, from the same variables as api/.env. The page gets it only as the
+// answer to a 401 challenge from the dev server's own origin, never as a header on every request.
+const owner = process.env.OWNER_PASSWORD
+  ? { username: process.env.OWNER_USER ?? "owner", password: process.env.OWNER_PASSWORD }
+  : null;
+const authorized = owner
+  ? {
+      headers: {
+        Authorization:
+          "Basic " + Buffer.from(`${owner.username}:${owner.password}`).toString("base64"),
+      },
+    }
+  : {};
 const port = 9300 + Math.floor(Math.random() * 600);
 const profile = mkdtempSync(join(tmpdir(), "check-width-"));
 const chromium = spawn(
@@ -40,6 +54,34 @@ async function tab() {
   throw new Error("chromium did not start");
 }
 
+/** The projects page, and every project and session page the node behind the dev server holds,
+ * or none when no node answers. */
+async function nodePages() {
+  const ask = async (path) => {
+    const response = await fetch(base + path, authorized);
+    if (response.status === 401) {
+      console.error("check-width: the node wants its login: set OWNER_PASSWORD (and OWNER_USER)");
+      chromium.kill();
+      process.exit(1);
+    }
+    const json = response.headers.get("content-type")?.includes("application/json");
+    return response.ok && json ? response.json() : null;
+  };
+  const active = await ask("/api/projects?archived=false").catch(() => null);
+  const archived = (await ask("/api/projects?archived=true").catch(() => null)) ?? [];
+  const projects = active && [...active, ...archived];
+  if (!projects) {
+    console.log("check-width: no node answers at /api, so the projects and sessions are skipped");
+    return [];
+  }
+  const pages = ["/projects"];
+  for (const { id } of projects) {
+    const project = await ask(`/api/projects/${id}`);
+    pages.push(`/projects/${id}`, ...(project?.sessions ?? []).map((s) => `/sessions/${s.id}`));
+  }
+  return pages;
+}
+
 let failed = false;
 try {
   const socket = new WebSocket(await tab());
@@ -47,6 +89,21 @@ try {
   const waiting = new Map();
   socket.addEventListener("message", (message) => {
     const reply = JSON.parse(message.data);
+    if (reply.method === "Fetch.authRequired") {
+      const { requestId, authChallenge } = reply.params;
+      const mine = authChallenge.origin === new URL(base).origin && owner;
+      send("Fetch.continueWithAuth", {
+        requestId,
+        authChallengeResponse: mine
+          ? { response: "ProvideCredentials", ...owner }
+          : { response: "CancelAuth" },
+      });
+      return;
+    }
+    if (reply.method === "Fetch.requestPaused") {
+      send("Fetch.continueRequest", { requestId: reply.params.requestId });
+      return;
+    }
     waiting.get(reply.id)?.(reply.result);
   });
   let sent = 0;
@@ -61,6 +118,12 @@ try {
   const extra = () =>
     evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth");
 
+  // Chromium raises auth challenges only for requests that match a pattern, so the dev origin's
+  // requests are paused and continued at once.
+  await send("Fetch.enable", {
+    handleAuthRequests: true,
+    patterns: [{ urlPattern: `${new URL(base).origin}/*` }],
+  });
   await send("Emulation.setDeviceMetricsOverride", {
     width: WIDTH,
     height: 844,
@@ -69,16 +132,23 @@ try {
   });
 
   const index = await (await fetch(`${base}/runs/index.json`)).json();
-  const pages = ["/", ...index.runs.map((run) => `/run/${run.id}`)];
+  // Signed out, /publish lands on the sign-in page, which is the page a visitor sees.
+  const pages = [
+    "/",
+    "/nodes",
+    "/publish",
+    ...index.runs.map((run) => `/run/${run.key ?? run.id}`),
+    ...(await nodePages()),
+  ];
   for (const path of pages) {
     await send("Page.navigate", { url: base + path });
     let ready = false;
     for (let tries = 0; tries < 50 && !ready; tries++) {
       await sleep(100);
-      ready = await evaluate("document.querySelector('[data-section]') !== null");
+      ready = await evaluate("document.querySelector('[data-section], h1') !== null");
     }
     const widths = { "as opened": ready ? await extra() : null };
-    if (path !== "/") {
+    if (path.startsWith("/run/")) {
       // Play from the end starts the run over, which shows the page as it is before any result.
       await evaluate("document.querySelector('[data-section=replay] button')?.click()");
       await sleep(250);

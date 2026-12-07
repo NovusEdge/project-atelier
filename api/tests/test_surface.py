@@ -4,7 +4,15 @@ from app.main import app
 
 WATCH = ("watch", "follow-up", "follow_up", "parent_id", "origin_hit")
 PAYMENTS = (
-    "credit", "checkout", "market", "listing", "creem", "ledger", "shortfall", "price", "webhook",
+    "credit",
+    "checkout",
+    "market",
+    "listing",
+    "creem",
+    "ledger",
+    "shortfall",
+    "price",
+    "webhook",
 )
 
 
@@ -23,9 +31,5 @@ def _surface() -> str:
     return json.dumps(_paths() + [app.openapi()]).lower()
 
 
-def test_the_api_has_no_paper_watch():
-    assert [word for word in WATCH if word in _surface()] == []
-
-
-def test_the_api_has_no_payments_credits_or_market():
-    assert [word for word in PAYMENTS if word in _surface()] == []
+def test_the_api_has_no_paper_watch_or_payments():
+    assert [word for word in WATCH + PAYMENTS if word in _surface()] == []

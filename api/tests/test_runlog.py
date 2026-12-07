@@ -1,12 +1,9 @@
 from app.runlog import fold, parse, split_complete_lines
 
 
-def test_split_complete_lines_keeps_partial_tail():
+def test_split_complete_lines_keeps_only_whole_lines():
     lines, used = split_complete_lines(b'{"a":1}\n{"b":2}\n{"c":')
     assert lines == [b'{"a":1}', b'{"b":2}'] and used == 16
-
-
-def test_split_complete_lines_empty_and_no_newline():
     assert split_complete_lines(b"") == ([], 0)
     assert split_complete_lines(b'{"half"') == ([], 0)
 
@@ -17,37 +14,32 @@ def test_parse_skips_garbage():
     ]
 
 
-def test_fold_tracks_status_metrics_and_gpu():
+def test_fold_tracks_status_gpu_and_each_metrics_provenance():
+    artifact = {"path": "out/score.json", "sha256": "ab" * 32, "key": "r16", "baseline_key": None}
     events = [
         {"type": "experiment", "experiment_id": "E1", "status": "running"},
         {"type": "heartbeat", "experiment_id": "E1", "gpu_seconds": 30},
-        {"type": "metric", "experiment_id": "E1", "name": "exact_match", "value": 0.86},
+        {
+            "type": "metric",
+            "experiment_id": "E1",
+            "name": "exact_match",
+            "value": 0.86,
+            "id": "E1:exact_match",
+            "job_id": "j1",
+            "artifact": artifact,
+        },
         {"type": "experiment", "experiment_id": "E1", "status": "done", "gpu_seconds": 95.5},
         {"type": "experiment", "experiment_id": "E2", "status": "running"},
     ]
     e1, e2 = fold(events)
     assert (e1.id, e1.status, e1.gpu_seconds, e1.metrics[0].value) == ("E1", "done", 95.5, 0.86)
     assert (e2.id, e2.status) == ("E2", "running")
-
-
-def test_fold_keeps_metric_id_and_job_id():
-    (e1,) = fold(
-        [
-            {
-                "type": "metric",
-                "experiment_id": "E1",
-                "name": "em",
-                "value": 1,
-                "id": "E1:em",
-                "job_id": "j1",
-            }
-        ]
-    )
-    assert (e1.metrics[0].id, e1.metrics[0].job_id) == ("E1:em", "j1")
+    assert (e1.metrics[0].id, e1.metrics[0].job_id) == ("E1:exact_match", "j1")
+    assert e1.metrics[0].artifact == artifact
 
 
 def test_gpu_time_sums_every_job_and_reads_heartbeats_as_run_totals():
-    # ph's heartbeat carries the run's cumulative GPU seconds, not the experiment's.
+    # atelier's heartbeat carries the run's cumulative GPU seconds, not the experiment's.
     events = [
         {"type": "experiment", "experiment_id": "E1", "status": "running", "job_id": "J1"},
         {

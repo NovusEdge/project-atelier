@@ -1,0 +1,62 @@
+# The registry and Tap, which feeds it the network's run records, and the registry's parts of db
+# and caddy. A file of its own, because compose interpolates every service in a file, started or
+# not, and `just db` starts compose.yaml alone with no registry settings. The host runs both
+# files with both profiles (infra/README.md, Deploy). Settings: infra/README.md.
+services:
+  # Only read by db-init.sh, on a new volume: the registry's own role, which owns its database.
+  db:
+    environment:
+      REGISTRY_DB_PASSWORD: ${REGISTRY_DB_PASSWORD:?set REGISTRY_DB_PASSWORD in infra/.env}
+  # The registry's site (registry.caddy), imported by the Caddyfile's glob.
+  caddy:
+    environment:
+      APPVIEW_ADDRESS: ${APPVIEW_ADDRESS:?set APPVIEW_ADDRESS in infra/.env}
+    volumes:
+      - ./registry.caddy:/etc/caddy/sites/registry.caddy:ro
+  registry:
+    profiles: [network]
+    build:
+      context: ..
+      dockerfile: api/Dockerfile
+      target: api-registry
+    environment:
+      MODE: registry
+      DATABASE_URL: postgresql+psycopg://registry:${REGISTRY_DB_PASSWORD:?set REGISTRY_DB_PASSWORD in infra/.env}@db:5432/atelier_registry
+      PUBLIC_BASE_URL: https://${APPVIEW_ADDRESS:?set APPVIEW_ADDRESS in infra/.env}
+      WEB_DIST_DIR: /app/web
+      MIRROR_DIR: /srv/mirror
+      TAP_PASSWORD: ${TAP_PASSWORD:?set TAP_PASSWORD in infra/.env}
+      REGISTRY_REBUILDING: ${REGISTRY_REBUILDING:-false}
+    volumes:
+      # A folder on a disk of its own (MIRROR_PATH): the mirror takes 20 MiB a run from any account
+      # with no total cap, and when it fills, ingest stops and Postgres does not. The folder must
+      # exist, so with the disk unmounted the registry fails to start instead of filling the
+      # system disk. A laptop points MIRROR_PATH at any existing folder.
+      - type: bind
+        source: ${MIRROR_PATH:?set MIRROR_PATH in infra/.env}
+        target: /srv/mirror
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:8001:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  tap:
+    profiles: [network]
+    image: ghcr.io/bluesky-social/indigo/tap@sha256:5e20bfe416d29fcd215ed8bf99f10b2ab825a6de4e5599846dd33967ade2abeb
+    environment:
+      TAP_DATABASE_URL: sqlite:///data/tap.db
+      TAP_SIGNAL_COLLECTION: dev.khimani.atelier.run
+      TAP_COLLECTION_FILTERS: dev.khimani.atelier.run,dev.khimani.atelier.attestation
+      TAP_WEBHOOK_URL: http://registry:8000/api/tap
+      TAP_ADMIN_PASSWORD: ${TAP_PASSWORD:?set TAP_PASSWORD in infra/.env}
+    volumes:
+      - tap-data:/data
+    depends_on: [registry]
+    restart: unless-stopped
+
+volumes:
+  tap-data:

@@ -125,11 +125,18 @@ def _sim(tmp_path, *args, gains=None, config_text=None):
 
 
 @needs_godot
-def test_the_template_controller_balances_through_the_push(tmp_path):
+def test_the_template_controller_balances_and_each_config_writes_its_own_metrics(tmp_path):
     res, m = _sim(tmp_path)
     assert res.returncode == 0, res.stderr
     assert (m["balanced"], m["seconds_balanced"], m["failure"]) == (True, 10.0, "")
     assert m["max_abs_x"] < 1
+    exp = tmp_path / "E1"
+    config = json.loads((exp / "sim.json").read_text())
+    (exp / "angle_only.json").write_text(json.dumps({**config, "gains": {"theta": 20.0, "theta_dot": 2.0}}))
+    res = subprocess.run(["bash", "sim.sh", "angle_only.json"], cwd=exp, capture_output=True, text=True, check=False)
+    assert res.returncode == 0, res.stderr
+    assert json.loads((exp / "out" / "sim.json").read_text())["balanced"]
+    assert not json.loads((exp / "out" / "angle_only.json").read_text())["balanced"]
 
 
 @needs_godot
@@ -151,16 +158,3 @@ def test_a_broken_config_leaves_no_metrics(tmp_path):
 def test_sim_rejects_an_unknown_option(tmp_path):
     res, m = _sim(tmp_path, "--fast")
     assert res.returncode == 2 and "--fast" in res.stderr and m is None
-
-
-@needs_godot
-def test_each_config_writes_its_own_metrics(tmp_path):
-    res, _ = _sim(tmp_path)
-    assert res.returncode == 0, res.stderr
-    exp = tmp_path / "E1"
-    config = json.loads((exp / "sim.json").read_text())
-    (exp / "angle_only.json").write_text(json.dumps({**config, "gains": {"theta": 20.0, "theta_dot": 2.0}}))
-    res = subprocess.run(["bash", "sim.sh", "angle_only.json"], cwd=exp, capture_output=True, text=True, check=False)
-    assert res.returncode == 0, res.stderr
-    assert json.loads((exp / "out" / "sim.json").read_text())["balanced"]
-    assert not json.loads((exp / "out" / "angle_only.json").read_text())["balanced"]

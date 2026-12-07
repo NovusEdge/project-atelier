@@ -24,7 +24,7 @@ AGENT = "example-agent-model"
 LIMITS = {
     "gpu_budget_seconds": 600,
     "cpu_job_seconds": 600,
-    "jobs_per_experiment": 4,
+    "jobs_per_experiment": 3,
     "identical_failures": 2,
     "agent_turns": 60,
     "wall_clock_seconds": 1500,
@@ -36,6 +36,20 @@ PASSED = "results and report passed the provenance and citation checks"
 FULL_TEXT_CHARS = 15000
 # The record is built from these events, so only compute() sends them.
 RECORD_KINDS = {"experiment", "heartbeat", "metric"}
+
+EPISODES_PY = '''"""Example code listed by the example test run. It was never run."""
+import argparse
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--controller", default="tuned")
+parser.add_argument("--episodes", type=int, default=25000)
+parser.add_argument("--seed", type=int, default=0)
+parser.add_argument("--measure", default="success")
+print(parser.parse_args())
+'''
+
+# The contents of each example's code/ files, by their path in the bundle.
+CODE = {"code/episodes.py": EPISODES_PY}
 
 
 def sha(data: str | bytes) -> str:
@@ -147,6 +161,7 @@ class Run:
         intent: str, verdicts: list, report: str, tokens: tuple, rules: tuple = (), gpu_shares: int = 0,
         status: str = "done", failure: dict | None = None, agent_model: str | None = AGENT,
         next_directions: tuple = (), board: tuple = (), decisions: tuple = (), samples: tuple = (), media: tuple = (),
+        code: tuple[str, ...] = (),
     ) -> dict:
         rules = list(rules)
         plan = {
@@ -205,6 +220,12 @@ class Run:
             "samples": list(samples),
             "usage": usage,
             "media": files,
+            "license": None,
+            "node": None,
+            "fork_of": None,
+            "reproduces": None,
+            "reproduction": None,
+            "code": [file(path, CODE[path]) for path in code],
         }
 
 
@@ -221,9 +242,9 @@ Whether a wider hidden layer lowers the validation loss of a small classifier. O
 
 | Experiment | Change | Validation loss |
 |---|---|---|
-| E1, seed 0 | width 128 to 256 | 0.412 [E1:val_loss_seed0] |
-| E1, seed 1 | width 128 to 256 | 0.405 [E1:val_loss_seed1] |
-| E2 | a third layer | 0.598 [E2:val_loss] |
+| E1, seed 0 | width 256 | [E1:val_loss_seed0] |
+| E1, seed 1 | width 256 | [E1:val_loss_seed1] |
+| E2 | a third layer | [E2:val_loss] |
 
 Width helped on both seeds. The third layer did not: its loss is above the baseline of 0.53.
 
@@ -231,7 +252,7 @@ E3 rendered a clip and a still [E3:frames_rendered]. In this example both are a 
 
 ## Limits
 
-Two seeds are few. A citation written as code, such as `ph cite [S1]`, stays as text.
+Two seeds are few. A citation written as code, such as `atelier cite [S1]`, stays as text.
 """
 
 
@@ -240,11 +261,14 @@ def explore() -> tuple[dict, list[dict]]:
     run = Run("2026-12-01-example-explore", datetime(2026, 12, 1, 10, 1, tzinfo=UTC))
     wide = [file("E1/config.yaml", "hidden: 256\nlayers: 2\nepochs: 3\n")]
     deep = [file("E2/config.yaml", "hidden: 128\nlayers: 3\nepochs: 3\n")]
-    train = "python train.py --config config.yaml --seed"
+    # A bundle holds each job's command and not its config file, so the settings a report states
+    # are written into the command.
+    train = "python train.py --hidden 256 --layers 2 --seed"
+    train_deep = "python train.py --hidden 128 --layers 3 --seed"
 
     run.say(0, "lead", "text", "The plan is approved. One agent on track T1 runs the three experiments.", track=None)
-    run.say(2, "agent", "tool", '{"command": "cat plan.json; ph sources"}', name="Bash")
-    run.web(5, "ph web search 'hidden layer width small classifier' --n 5", "5 results")
+    run.say(2, "agent", "tool", '{"command": "cat plan.json; atelier sources"}', name="Bash")
+    run.web(5, "atelier web search 'hidden layer width small classifier' --n 5", "5 results")
     run.say(8, "agent", "text", "Two sources bear on width. I start E1 on two seeds.")
     run.compute(
         "E1", "gpu", f"{train} 0", 10, 60, gpu=48.6, metrics=[("val_loss_seed0", 0.412, 0.53)], inputs=wide,
@@ -255,9 +279,9 @@ def explore() -> tuple[dict, list[dict]]:
         "E1", "gpu", f"{train} 1", 64, 110, gpu=44.9, metrics=[("val_loss_seed1", 0.405, 0.527)], inputs=wide,
         outputs=[file("E1/out/seed1/metrics.json", '{"val_loss": 0.405}')], log=["epoch 3 val_loss 0.405"],
     )
-    run.say(112, "agent", "tool", '{"command": "ph gpu E2 -- python train.py --config config.yaml --seed 0"}', name="Bash")
+    run.say(112, "agent", "tool", '{"command": "atelier gpu E2 -- python train.py --hidden 128 --layers 3 --seed 0"}', name="Bash")
     run.compute(
-        "E2", "gpu", f"{train} 0", 114, 176, gpu=61.5, metrics=[("val_loss", 0.598, 0.53)], inputs=deep,
+        "E2", "gpu", f"{train_deep} 0", 114, 176, gpu=61.5, metrics=[("val_loss", 0.598, 0.53)], inputs=deep,
         outputs=[file("E2/out/seed0/metrics.json", '{"val_loss": 0.598}')], log=["epoch 3 val_loss 0.598"],
     )
     render = run.compute(
@@ -296,8 +320,8 @@ def explore() -> tuple[dict, list[dict]]:
         ],
         gpu_shares=1,
         verdicts=[
-            verdict("H1", "supported", "Validation loss fell on both seeds: from 0.53 to 0.412 [E1:val_loss_seed0] and from 0.527 to 0.405 [E1:val_loss_seed1]."),
-            verdict("H2", "refuted", "The third layer raised validation loss from 0.53 to 0.598 [E2:val_loss]."),
+            verdict("H1", "supported", "Validation loss fell on both seeds: from 0.53 to [E1:val_loss_seed0] and from 0.527 to [E1:val_loss_seed1]."),
+            verdict("H2", "refuted", "The third layer raised validation loss from 0.53 to [E2:val_loss]."),
             verdict("H3", "inconclusive", "The clip and the still were rendered [E3:frames_rendered], but looking at them is not a measurement."),
         ],
         report=EXPLORE_REPORT,
@@ -324,11 +348,11 @@ def web_only() -> tuple[dict, list[dict]]:
     """A run with only web calls: no experiment record, and planned experiments that never started."""
     run = Run("2026-12-01-example-web-only", datetime(2026, 12, 1, 11, 1, tzinfo=UTC))
     run.say(0, "agent", "tool", '{"command": "cat plan.json"}', name="Bash")
-    run.web(3, "ph web search 'curriculum order small language models' --n 5", "5 results")
+    run.web(3, "atelier web search 'curriculum order small language models' --n 5", "5 results")
     # Each fetch reports the size its source records. Both texts are too short to count as read in full.
     sizes = {1: 4210, 2: 3870}
-    run.web(7, "ph web fetch https://example.org/sources/1", f"{sizes[1]:,} characters")
-    run.web(11, "ph web fetch https://example.org/sources/2", f"{sizes[2]:,} characters")
+    run.web(7, "atelier web fetch https://example.org/sources/1", f"{sizes[1]:,} characters")
+    run.web(11, "atelier web fetch https://example.org/sources/2", f"{sizes[2]:,} characters")
     run.say(16, "agent", "text", "Both sources train on a dataset this run does not have. I will not start E1 or E2.")
     run.say(24, "agent", "tool", "report.md", name="Write")
     run.say(26, "run", "finished", PASSED)
@@ -368,8 +392,8 @@ This is an example run. Nothing in it was measured.
 
 The pass rules were frozen when the plan was approved, and the verdicts below were computed from them.
 
-- H1 is inconclusive. The tuned controller balanced the pole in 74,997 of 75,000 episodes, a mean of 0.99996 [E1:success_rate]. The rule asks for a gain of 1.0 over a controller that never balances.
-- H2 is supported. The mean force fell from 4.2 to 2.913 [E2:mean_abs_force], and it fell on every seed.
+- H1 is inconclusive. Of the 25000 episodes of each seed in E1, the tuned controller balanced the pole in a share of [E1:success_rate_seed0], [E1:success_rate_seed1] and [E1:success_rate_seed2]. The rule asks for a mean gain of 1.0 over a controller that never balances.
+- H2 is supported. In E2 the mean force was [E2:mean_abs_force_seed0], [E2:mean_abs_force_seed1] and [E2:mean_abs_force_seed2], under the untuned controller's on every seed.
 
 The method follows the one source [S1].
 """
@@ -392,16 +416,22 @@ def with_pass_rules() -> tuple[dict, list[dict]]:
 
     run.say(0, "lead", "approved", "The plan is approved and its pass rules are frozen.", track=None)
     run.say(2, "agent", "tool", '{"command": "cat plan.json"}', name="Bash")
-    # 25,000, 24,999 and 24,998 of 25,000 episodes: the mean is 0.99996, just under the 1.0 of the rule.
+    # 25,000, 24,999 and 24,998 of 25,000 episodes: the mean gain is 0.99996, just under the 1.0 of the rule.
     for seed, rate in enumerate((1.0, 0.99996, 0.99992)):
         begin = 5 + 21 * seed
-        run.compute("E1", "sim", f"{episodes} {seed}", begin, begin + 20, metrics=[(f"success_rate_seed{seed}", rate, 0.0)])
-    run.compute("E1", "cpu", "python mean.py success_rate", 68, 70, metrics=[("success_rate", 0.99996, 0.0)])
-    run.say(72, "agent", "text", "Three episodes in 75,000 fell. E2 next.")
+        run.compute(
+            "E1", "sim", f"{episodes} {seed}", begin, begin + 20,
+            metrics=[(f"success_rate_seed{seed}", rate, 0.0)], inputs=[file("episodes.py", EPISODES_PY)],
+            outputs=[file(f"E1/out/seed{seed}.json", json.dumps({"success_rate": rate, "untuned": 0.0}))],
+        )
+    run.say(72, "agent", "text", "A few episodes fell on two of the seeds. E2 next.")
     for seed, (force, untuned) in enumerate(((2.91, 4.2), (2.88, 4.18), (2.95, 4.22))):
         begin = 75 + 21 * seed
-        run.compute("E2", "sim", f"{episodes} {seed} --measure force", begin, begin + 20, metrics=[(f"mean_abs_force_seed{seed}", force, untuned)])
-    run.compute("E2", "cpu", "python mean.py mean_abs_force", 138, 140, metrics=[("mean_abs_force", 2.913, 4.2)])
+        run.compute(
+            "E2", "sim", f"{episodes} {seed} --measure force", begin, begin + 20,
+            metrics=[(f"mean_abs_force_seed{seed}", force, untuned)], inputs=[file("episodes.py", EPISODES_PY)],
+            outputs=[file(f"E2/out/seed{seed}.json", json.dumps({"mean_abs_force": force, "untuned": untuned}))],
+        )
     run.say(144, "agent", "tool", "report.md", name="Write")
     run.say(150, "run", "finished", PASSED)
     run.say(152, "agent", "result", "agent finished")
@@ -423,16 +453,25 @@ def with_pass_rules() -> tuple[dict, list[dict]]:
         ],
         rules=rules,
         verdicts=[
+            # The evidence of a computed verdict is the verdict calculator's own sentence. The gate
+            # fails this example if the two drift apart.
             verdict(
                 "H1", "inconclusive",
-                "Mean gain 0.99996 over 3 seeds [E1:success_rate]: under the 1.0 that supported needs, over the 0.5 that refuted needs.",
-                computed=True, note="Three episodes in 75,000 fell. In practice the controller holds, but the rule asks for every episode.",
+                "Mean gain 0.99996 against untuned over 3 seeds ([E1:success_rate_seed0], [E1:success_rate_seed1], "
+                "[E1:success_rate_seed2]): under the 1.0 that supported needs, over the 0.5 that refuted needs.",
+                computed=True, note="A few episodes fell on two of the seeds. In practice the controller holds, but the rule asks for every episode.",
             ),
-            verdict("H2", "supported", "Mean gain 1.287 over 3 seeds [E2:mean_abs_force], and every seed improved: over the 0.5 that supported needs.", computed=True),
+            verdict(
+                "H2", "supported",
+                "Mean gain 1.287 against untuned over 3 seeds ([E2:mean_abs_force_seed0], [E2:mean_abs_force_seed1], "
+                "[E2:mean_abs_force_seed2]), and every seed improved: at or over the 0.5 that supported needs.",
+                computed=True,
+            ),
         ],
         report=TEST_REPORT,
         next_directions=["Look at the three episodes that fell."],
         tokens=(30550, 2480),
+        code=("code/episodes.py",),
     )
     return bundle, run.events
 
@@ -489,6 +528,9 @@ def write(out_dir: Path) -> list[str]:
         for item in bundle["media"]:
             (run_dir / "media").mkdir(exist_ok=True)
             shutil.copyfile(MEDIA / item["name"], run_dir / item["path"])
+        for item in bundle["code"]:
+            (run_dir / item["path"]).parent.mkdir(parents=True, exist_ok=True)
+            (run_dir / item["path"]).write_text(CODE[item["path"]])
         ids.append(bundle["id"])
     return ids
 

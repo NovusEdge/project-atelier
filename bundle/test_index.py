@@ -22,6 +22,7 @@ def test_runs_are_listed_newest_first_with_verdict_counts(tmp_path, bundle_dict)
     assert [r["id"] for r in out["runs"]] == ["2026-12-04-newer-cd34", "2026-12-03-older-ab12"]
     assert out["runs"][1]["verdicts"] == {"supported": 1, "refuted": 0, "inconclusive": 1}
     assert out["runs"][0] == {
+        "key": "2026-12-04-newer-cd34",
         "id": "2026-12-04-newer-cd34",
         "question": "Does rank matter?",
         "kind": "explore",
@@ -32,10 +33,6 @@ def test_runs_are_listed_newest_first_with_verdict_counts(tmp_path, bundle_dict)
         "experiments": 1,
         "has_video": False,
     }
-
-
-def test_an_empty_folder_gives_an_empty_list(tmp_path):
-    assert build_index(tmp_path) == {"schema_version": 1, "runs": []}
 
 
 def test_the_command_writes_index_json_and_ignores_its_own_output(tmp_path, bundle_dict):

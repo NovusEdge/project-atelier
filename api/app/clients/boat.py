@@ -11,6 +11,8 @@ from app.config import get_settings
 
 _transport: httpx.AsyncBaseTransport | None = None  # tests inject a MockTransport
 _POLL_SLEEP = 2
+# A VM made from the workspace snapshot answered its first exec 2.9 to 3.5 s after create, over
+# three runs. Three times that is under the 60 s floor, which a fresh VM needs.
 _READY_TIMEOUT = 60
 _UPLOAD_MAX = 3_500_000  # base64 grows it by a third; Boat caps stdin at 5 MB
 
@@ -25,9 +27,14 @@ def _client() -> httpx.AsyncClient:
     )
 
 
-async def create(labels: dict[str, str]) -> str:
+async def create(labels: dict[str, str], *, snapshot: str = "", size: str = "default") -> str:
+    """A sandbox of Boat's `size`, from the saved `snapshot` when one is named. noEnv keeps every
+    secret attached to the Boat account out of it."""
+    payload: dict = {"ttlSeconds": 3600, "labels": labels, "type": size, "noEnv": True}
+    if snapshot:
+        payload["from"] = snapshot
     async with _client() as c:
-        r = await c.post("/sandboxes", json={"ttlSeconds": 3600, "labels": labels})
+        r = await c.post("/sandboxes", json=payload)
         r.raise_for_status()
         sid = r.json()["sandbox"]["id"]
         deadline = time.monotonic() + _READY_TIMEOUT
@@ -41,9 +48,20 @@ async def create(labels: dict[str, str]) -> str:
             await asyncio.sleep(_POLL_SLEEP)
 
 
+async def labelled(label: str) -> list[str]:
+    """The ids of the sandboxes that carry `label`, written key=value."""
+    async with _client() as c:
+        r = await c.get("/sandboxes", params={"label": label, "limit": 200})
+        r.raise_for_status()
+        return [box["id"] for box in r.json()["sandboxes"]]
+
+
 async def _command(sid: str, payload: dict) -> dict:
     async with _client() as c:
-        r = await c.post(f"/sandboxes/{sid}/commands", json=payload)
+        # The client's 40 s would cut off a command that is allowed longer; the margin covers
+        # Boat's own overhead around the command.
+        wait = payload.get("timeoutSeconds", 30) + 15
+        r = await c.post(f"/sandboxes/{sid}/commands", json=payload, timeout=max(wait, 40))
         r.raise_for_status()
         return r.json()
 
@@ -64,22 +82,6 @@ async def exec(
         payload["stdin"] = stdin
     out = await _command(sid, payload)
     return out["exitCode"], out.get("stdout", "")
-
-
-async def start_detached(
-    sid: str, command: str, *, user: str = "root", env: dict | None = None
-) -> str:
-    payload: dict = {"command": command, "user": user, "detached": True}
-    if env:
-        payload["env"] = env
-    return (await _command(sid, payload))["processId"]
-
-
-async def read_file(sid: str, path: str, offset: int, limit: int = 262144) -> bytes:
-    _, out = await exec(
-        sid, f"tail -c +{offset + 1} {shlex.quote(path)} 2>/dev/null | head -c {limit}"
-    )
-    return out.encode()
 
 
 async def upload(sid: str, path: str, data: bytes) -> None:

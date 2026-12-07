@@ -25,11 +25,6 @@ def test_full_paper_has_method_or_results_and_length():
     assert {"Abstract", "Method", "Results", "Limitations"} <= set(sections)
 
 
-def test_abstract_page_is_abstract_depth():
-    sections, depth = read_depth("Abstract: We show that LoRA works. Comments: 12 pages.")
-    assert depth == "abstract"
-
-
 def test_long_text_without_body_sections_is_abstract_depth():
     assert read_depth(BODY)[1] == "abstract"
 

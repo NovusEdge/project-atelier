@@ -3,7 +3,7 @@ import { parseBundle, parseEvents } from "../bundle/load";
 
 const RUNS = new URL("../../../fixtures/runs/", import.meta.url);
 
-/** Every fixture run, in name order. They are the example runs that bundle/examples.py writes. */
+/** Every fixture run, in name order: the example runs bundle/examples.py writes, and one the bundle writer writes from api/tests/golden.py. */
 export const FIXTURE_IDS = readdirSync(RUNS, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
   .map((entry) => entry.name)

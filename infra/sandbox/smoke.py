@@ -145,7 +145,7 @@ def _():
 
 @check("agent_harnesses")
 def _():
-    found = {t: bool(shutil.which(t)) for t in ("claude", "pi", "ph", "python3", "ssh", "tar", "git", "uv", "node")}
+    found = {t: bool(shutil.which(t)) for t in ("claude", "pi", "atelier", "python3", "ssh", "tar", "git", "uv", "node")}
     return found
 
 

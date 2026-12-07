@@ -1,0 +1,9 @@
+{
+  "name": "atelier-e2e",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.9.1",
+  "dependencies": {
+    "@atproto/dev-env": "0.8.3"
+  }
+}

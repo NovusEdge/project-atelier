@@ -1,0 +1,453 @@
+{
+ "schema_version": 1,
+ "id": "2026-12-02-example-written-by-the-bundle-writer-does-a-derivative-term-c0ff",
+ "origin": "example",
+ "kind": "test",
+ "project": {
+  "name": "Examples"
+ },
+ "question": "Example: written by the bundle writer, does a derivative term keep the pole up longer?",
+ "status": "done",
+ "created_at": "2026-12-02T09:00:00+00:00",
+ "started_at": "2026-12-02T09:00:40+00:00",
+ "ended_at": "2026-12-02T09:02:30+00:00",
+ "failure": null,
+ "models": {
+  "lead": "verda:glm-5-4",
+  "agents": [
+   "claude-sonnet-5-5"
+  ]
+ },
+ "harness_version": "atelier@example",
+ "sources": [
+  {
+   "id": "S1",
+   "url": "https://example.org/sources/1",
+   "title": "Example source: damping a cart-pole",
+   "quote": "A derivative term damps the swing of the pole.",
+   "quote_verified": true,
+   "chars": 3392,
+   "sha256": "44cc0982036ba213ca51c13422075d8c2fb293505ca97da70a90dc3943190b6f",
+   "read_depth": "full",
+   "fetched_url": null,
+   "published_at": null,
+   "claim": "An example claim.",
+   "method": "An example method.",
+   "key_numbers": "",
+   "sections_found": [
+    "Abstract",
+    "Method"
+   ],
+   "relevance": 8
+  }
+ ],
+ "plan": {
+  "version": 1,
+  "approved_at": "2026-12-02T09:00:00+00:00",
+  "rules_sha256": "85db17df73687044e0b1369a7e0eadb6e45aa4fac8bda9667c20d55f3cd296ef",
+  "intent": "Example: written by the bundle writer, does a derivative term keep the pole up longer?",
+  "hypotheses": [
+   {
+    "id": "H1",
+    "text": "A derivative term keeps the pole up longer [S1]."
+   },
+   {
+    "id": "H2",
+    "text": "Feedback on the cart's position keeps it nearer the centre."
+   }
+  ],
+  "experiments": [
+   {
+    "id": "E1",
+    "hypothesis_id": "H1",
+    "title": "PD against P alone, two seeds",
+    "measures": "seconds_balanced",
+    "est_gpu_minutes": 0
+   },
+   {
+    "id": "E2",
+    "hypothesis_id": "H2",
+    "title": "Cart feedback against none",
+    "measures": "max_abs_x",
+    "est_gpu_minutes": 1
+   }
+  ],
+  "pass_rules": [
+   {
+    "hypothesis": "H1",
+    "experiment": "E1",
+    "metric": "seconds_balanced",
+    "compare_to": "p_only",
+    "better": "higher",
+    "seeds": 2,
+    "supported": {
+     "mean_gain_min": 1.0,
+     "every_seed_improves": true
+    },
+    "refuted": {
+     "mean_gain_max": 0.0
+    }
+   },
+   {
+    "hypothesis": "H2",
+    "experiment": "E2",
+    "metric": "max_abs_x",
+    "compare_to": "no_cart_feedback",
+    "better": "lower",
+    "seeds": 2,
+    "supported": {
+     "mean_gain_min": 0.1,
+     "every_seed_improves": true
+    },
+    "refuted": {
+     "mean_gain_max": 0.0
+    }
+   }
+  ],
+  "compute": {
+   "vms": [
+    {
+     "id": "V1",
+     "size": "default",
+     "reason": "Both tracks fit one VM."
+    }
+   ],
+   "gpu_shares": 1
+  },
+  "limits": {
+   "gpu_budget_seconds": 132,
+   "cpu_job_seconds": 600,
+   "jobs_per_experiment": 3,
+   "identical_failures": 2,
+   "agent_turns": 60,
+   "wall_clock_seconds": 1500,
+   "no_progress_seconds": 480
+  }
+ },
+ "tracks": [
+  {
+   "id": "T1",
+   "title": "Derivative term",
+   "status": "done",
+   "agent": {
+    "harness": "claude",
+    "model": "claude-sonnet-5-5"
+   },
+   "workspace": {
+    "vm": "V1",
+    "size": "default",
+    "cpus": 1.5,
+    "memory_gb": 3,
+    "gpu_shares": 0
+   }
+  },
+  {
+   "id": "T2",
+   "title": "Cart feedback",
+   "status": "done",
+   "agent": {
+    "harness": "claude",
+    "model": "claude-sonnet-5-5"
+   },
+   "workspace": {
+    "vm": "V1",
+    "size": "default",
+    "cpus": 1.5,
+    "memory_gb": 3,
+    "gpu_shares": 1
+   }
+  }
+ ],
+ "experiments": [
+  {
+   "id": "E1",
+   "track_id": "T1",
+   "status": "done",
+   "gpu_seconds": 0.0
+  },
+  {
+   "id": "E2",
+   "track_id": "T2",
+   "status": "done",
+   "gpu_seconds": 60.0
+  }
+ ],
+ "jobs": [
+  {
+   "id": "J1",
+   "experiment_id": "E1",
+   "track_id": "T1",
+   "kind": "cpu",
+   "command": "bash sim.sh pd.json --seed 0",
+   "inputs": [
+    {
+     "path": "pd.json",
+     "sha256": "196fdaa40f79c02f3a1d07d392d7a0ca88aeedac411eaf2c9f36aeae4cfa87ed",
+     "bytes": 22
+    },
+    {
+     "path": "sim.sh",
+     "sha256": "4e08b49cdd33e3dfce960d7f82bb05dbf952656bc8b2b986432d59f6fc0937d8",
+     "bytes": 52
+    }
+   ],
+   "outputs": [
+    {
+     "path": "out/seed0.json",
+     "sha256": "5f1a908cea0238d7c72fbc0b83c97f70230feefef91719678d39b70d0fd2861b",
+     "bytes": 43
+    }
+   ],
+   "exit_code": 0,
+   "gpu_seconds": 0.0,
+   "started_at": "2026-12-02T09:01:00Z",
+   "ended_at": "2026-12-02T09:01:30Z",
+   "log_tail": []
+  },
+  {
+   "id": "J2",
+   "experiment_id": "E1",
+   "track_id": "T1",
+   "kind": "cpu",
+   "command": "bash sim.sh pd.json --seed 1",
+   "inputs": [
+    {
+     "path": "pd.json",
+     "sha256": "196fdaa40f79c02f3a1d07d392d7a0ca88aeedac411eaf2c9f36aeae4cfa87ed",
+     "bytes": 22
+    },
+    {
+     "path": "sim.sh",
+     "sha256": "4e08b49cdd33e3dfce960d7f82bb05dbf952656bc8b2b986432d59f6fc0937d8",
+     "bytes": 52
+    }
+   ],
+   "outputs": [
+    {
+     "path": "out/seed1.json",
+     "sha256": "09e4a5a8bcc91816170acfb58ca5e74351902dc0788e1b390c3a44f71c5be350",
+     "bytes": 43
+    }
+   ],
+   "exit_code": 0,
+   "gpu_seconds": 0.0,
+   "started_at": "2026-12-02T09:01:35Z",
+   "ended_at": "2026-12-02T09:02:05Z",
+   "log_tail": []
+  },
+  {
+   "id": "J1001",
+   "experiment_id": "E2",
+   "track_id": "T2",
+   "kind": "gpu",
+   "command": "bash sim.sh cart.json --seed 0",
+   "inputs": [
+    {
+     "path": "cart.json",
+     "sha256": "3c1c831854c7d09aa0e48b733f95ec63b4da28a1041f0503018aa4d6cca044f2",
+     "bytes": 33
+    },
+    {
+     "path": "sim.sh",
+     "sha256": "4e08b49cdd33e3dfce960d7f82bb05dbf952656bc8b2b986432d59f6fc0937d8",
+     "bytes": 52
+    }
+   ],
+   "outputs": [
+    {
+     "path": "out/seed0.json",
+     "sha256": "cf07eb78446aeecc411f5256926d1658d7b2cfd7fea1be69c6fa2db7d56176df",
+     "bytes": 35
+    }
+   ],
+   "exit_code": 0,
+   "gpu_seconds": 30.0,
+   "started_at": "2026-12-02T09:01:10Z",
+   "ended_at": "2026-12-02T09:01:40Z",
+   "log_tail": []
+  },
+  {
+   "id": "J1002",
+   "experiment_id": "E2",
+   "track_id": "T2",
+   "kind": "gpu",
+   "command": "bash sim.sh cart.json --seed 1",
+   "inputs": [
+    {
+     "path": "cart.json",
+     "sha256": "3c1c831854c7d09aa0e48b733f95ec63b4da28a1041f0503018aa4d6cca044f2",
+     "bytes": 33
+    },
+    {
+     "path": "sim.sh",
+     "sha256": "4e08b49cdd33e3dfce960d7f82bb05dbf952656bc8b2b986432d59f6fc0937d8",
+     "bytes": 52
+    }
+   ],
+   "outputs": [
+    {
+     "path": "out/seed1.json",
+     "sha256": "96007f74d21ea66cfe916f2fd3ed7b1beb3c477ca01ca915b344fdbdd1b9ac2f",
+     "bytes": 35
+    }
+   ],
+   "exit_code": 0,
+   "gpu_seconds": 30.0,
+   "started_at": "2026-12-02T09:01:45Z",
+   "ended_at": "2026-12-02T09:02:15Z",
+   "log_tail": []
+  }
+ ],
+ "metrics": [
+  {
+   "id": "E1:seconds_balanced_seed0",
+   "experiment_id": "E1",
+   "name": "seconds_balanced_seed0",
+   "value": 9.5,
+   "baseline": 2.25,
+   "job_id": "J1"
+  },
+  {
+   "id": "E1:seconds_balanced_seed1",
+   "experiment_id": "E1",
+   "name": "seconds_balanced_seed1",
+   "value": 9.75,
+   "baseline": 2.5,
+   "job_id": "J2"
+  },
+  {
+   "id": "E2:max_abs_x_seed0",
+   "experiment_id": "E2",
+   "name": "max_abs_x_seed0",
+   "value": 0.8,
+   "baseline": 1.9,
+   "job_id": "J1001"
+  },
+  {
+   "id": "E2:max_abs_x_seed1",
+   "experiment_id": "E2",
+   "name": "max_abs_x_seed1",
+   "value": 0.9,
+   "baseline": 1.7,
+   "job_id": "J1002"
+  }
+ ],
+ "verdicts": [
+  {
+   "hypothesis_id": "H1",
+   "verdict": "supported",
+   "computed": true,
+   "evidence": "Mean gain 7.25 against p_only over 2 seeds ([E1:seconds_balanced_seed0], [E1:seconds_balanced_seed1]), and every seed improved: at or over the 1.0 that supported needs.",
+   "agent_note": null
+  },
+  {
+   "hypothesis_id": "H2",
+   "verdict": "supported",
+   "computed": true,
+   "evidence": "Mean gain 0.95 against no_cart_feedback over 2 seeds ([E2:max_abs_x_seed0], [E2:max_abs_x_seed1]), and every seed improved: at or over the 0.1 that supported needs.",
+   "agent_note": null
+  }
+ ],
+ "report_md": "## T1\n\nE1 ran the controller in pd.json, with a derivative gain of 6.5, on two seeds. The pole stayed up for [E1:seconds_balanced_seed0] and [E1:seconds_balanced_seed1], against 2.25 and 2.5 with the proportional term alone.\n\nA derivative term damps the swing [S1].\n\n## T2\n\nE2 added feedback on the cart's position, with a gain of 1.5 from cart.json. The cart stayed within [E2:max_abs_x_seed0] and [E2:max_abs_x_seed1] of the centre, against 1.9 and 1.7 without it.",
+ "next_directions": [
+  "Repeat E1 on five seeds.",
+  "Repeat E2 on five seeds."
+ ],
+ "board": [
+  {
+   "id": "B1",
+   "ts": "2026-12-02T09:01:32+00:00",
+   "track_id": "T1",
+   "kind": "finding",
+   "text": "E1 seed 0 kept the pole up for [E1:seconds_balanced_seed0].",
+   "to": null
+  },
+  {
+   "id": "B2",
+   "ts": "2026-12-02T09:01:40+00:00",
+   "track_id": null,
+   "kind": "message",
+   "text": "Record max_abs_x on both seeds, as the rule asks.",
+   "to": "T2"
+  },
+  {
+   "id": "B3",
+   "ts": "2026-12-02T09:02:18+00:00",
+   "track_id": "T2",
+   "kind": "finding",
+   "text": "E2 is done: both seeds kept the cart nearer the centre.",
+   "to": null
+  }
+ ],
+ "decisions": [
+  {
+   "ts": "2026-12-02T09:00:30+00:00",
+   "tool": "open_vm",
+   "reason": "Both tracks fit one VM.",
+   "detail": {
+    "vm": "V1",
+    "size": "default"
+   }
+  },
+  {
+   "ts": "2026-12-02T09:00:38+00:00",
+   "tool": "start_agent",
+   "reason": "E1 needs a CPU only.",
+   "detail": {
+    "track": "T1",
+    "vm": "V1",
+    "cpus": 1.5,
+    "memory_gb": 3,
+    "gpu_shares": 0
+   }
+  },
+  {
+   "ts": "2026-12-02T09:00:39+00:00",
+   "tool": "start_agent",
+   "reason": "E2 runs on the GPU.",
+   "detail": {
+    "track": "T2",
+    "vm": "V1",
+    "cpus": 1.5,
+    "memory_gb": 3,
+    "gpu_shares": 1
+   }
+  }
+ ],
+ "samples": [],
+ "usage": {
+  "gpu_seconds": 60.0,
+  "web_calls": 1,
+  "tokens_in": 92000,
+  "tokens_out": 2600,
+  "wall_seconds": 110.0
+ },
+ "license": null,
+ "node": null,
+ "fork_of": null,
+ "reproduces": null,
+ "reproduction": null,
+ "code": [
+  {
+   "path": "code/E1/pd.json",
+   "sha256": "196fdaa40f79c02f3a1d07d392d7a0ca88aeedac411eaf2c9f36aeae4cfa87ed",
+   "bytes": 22
+  },
+  {
+   "path": "code/E1/sim.sh",
+   "sha256": "4e08b49cdd33e3dfce960d7f82bb05dbf952656bc8b2b986432d59f6fc0937d8",
+   "bytes": 52
+  },
+  {
+   "path": "code/E2/cart.json",
+   "sha256": "3c1c831854c7d09aa0e48b733f95ec63b4da28a1041f0503018aa4d6cca044f2",
+   "bytes": 33
+  },
+  {
+   "path": "code/E2/sim.sh",
+   "sha256": "4e08b49cdd33e3dfce960d7f82bb05dbf952656bc8b2b986432d59f6fc0937d8",
+   "bytes": 52
+  }
+ ],
+ "media": []
+}

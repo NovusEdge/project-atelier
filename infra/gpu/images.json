@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "driver_min": 580,
+  "disk_free_min_gib": 25,
+  "images": {
+    "torch": {"build": "images/torch"},
+    "halo": {"pull": "public.ecr.aws/whitecircle/halo@sha256:aaeab65bf047504335f83964f88e41575e0d7d4b7e3562392b68f297701425c5"}
+  },
+  "models": ["Qwen/Qwen3-0.6B"],
+  "datasets": ["fancyzhx/ag_news"]
+}

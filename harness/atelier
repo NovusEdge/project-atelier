@@ -1,0 +1,965 @@
+#!/usr/bin/env python3
+"""atelier's workspace helper: the agent's only way to run jobs and record evidence.
+
+Stdlib only, and written for any Python 3.8+, because the workspace image's Python is not ours.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import hashlib
+import http.client
+import json
+import os
+import pathlib
+import re
+import shlex
+import signal
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+
+CPU_TIMEOUT_S = 600
+CPU_HEARTBEAT_S = 60
+WEB_TIMEOUT_S = 120  # a Time Machine fetch waits on Keenable's live read
+WEB_REFUSED = (401, 422, 429, 502)  # the API's answers that atelier reports as a refusal
+GPU_WAIT_S = 900  # how long atelier gpu waits for the GPU box to start
+GPU_POLL_S = 20
+GPU_RETRY = (0, 202, 500, 502, 504)  # no answer, starting, or the API in the middle of a restart
+MAX_JOBS_PER_EXPERIMENT = 3
+MAX_IDENTICAL_FAILURES = 2
+REFUSED = 3
+OWNED_EVENTS = {"metric": "atelier metric", "finished": "atelier finish", "deviation": "atelier deviate"}
+SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")  # run-job on the GPU box accepts only these
+SOURCE_ID = re.compile(r"S\d+")
+
+# The evidence gate. It sits beside this file on a VM (/opt/ph/verify) and one folder up in the
+# repository, and the API runs the same files on what the run sends back.
+_HERE = pathlib.Path(os.path.realpath(__file__)).parent
+sys.path.insert(0, str(_HERE if (_HERE / "verify").is_dir() else _HERE.parent))
+import verify  # noqa: E402 - after the path line above
+
+
+def _work() -> pathlib.Path:
+    return pathlib.Path(os.environ.get("PH_WORK", "/work"))
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()  # noqa: UP017 - datetime.UTC needs 3.11
+
+
+def _load(path: pathlib.Path, default):
+    return json.loads(path.read_text()) if path.exists() else default
+
+
+def _lines(path: pathlib.Path) -> list[dict]:
+    if not path.exists():
+        return []
+    out = []
+    for raw in path.read_text().splitlines():
+        try:
+            record = json.loads(raw)
+        except ValueError:
+            continue
+        if isinstance(record, dict):
+            out.append(record)
+    return out
+
+
+def emit(type_: str, message: str, **fields) -> None:
+    line = json.dumps({"ts": _now(), "type": type_, "message": message, **fields})
+    with open(_work() / "events.jsonl", "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)  # the GPU and CPU jobs' heartbeat threads and the agent write concurrently
+        f.write(line + "\n")
+
+
+@contextlib.contextmanager
+def _beating(every: float, message: str, exp_id: str, job_id: str, extra=lambda: {}):
+    """A heartbeat line every `every` seconds while the block runs; none after it ends."""
+    stop = threading.Event()
+
+    def beat():
+        while not stop.wait(every):
+            emit("heartbeat", message, experiment_id=exp_id, job_id=job_id, **extra())
+
+    thread = threading.Thread(target=beat, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join()
+
+
+def _refuse(exp_id: str | None, why: str) -> int:
+    emit("error", why, experiment_id=exp_id)
+    print(f"atelier: refused: {why}", file=sys.stderr)
+    return REFUSED
+
+
+def _coerce(v: str):
+    try:
+        return float(v) if "." in v else int(v)
+    except ValueError:
+        return v
+
+
+def _used() -> float:
+    p = _work() / ".gpu_used"
+    return float(p.read_text()) if p.exists() else 0.0
+
+
+def _add_used(seconds: float) -> None:
+    (_work() / ".gpu_used").write_text(str(_used() + seconds))
+
+
+def _sha(p: pathlib.Path) -> str:
+    digest = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _manifest(root: pathlib.Path, base: pathlib.Path, skip_out: bool) -> list[dict]:
+    if not root.exists():
+        return []
+    files = sorted(p for p in root.rglob("*") if p.is_file())
+    return [{"path": str(p.relative_to(base)), "sha256": _sha(p), "bytes": p.stat().st_size}
+            for p in files if not (skip_out and p.relative_to(base).parts[0] == "out")
+            and not (p.parent == base and p.name.startswith(("run-J", "gpu-J")))]
+
+
+def _out_state(exp_dir: pathlib.Path) -> dict[str, tuple[str, int]]:
+    """Each file of out/ with its hash and modification time, taken before a job starts."""
+    return {o["path"]: (o["sha256"], (exp_dir / o["path"]).stat().st_mtime_ns)
+            for o in _manifest(exp_dir / "out", exp_dir, skip_out=False)}
+
+
+def _written_since(before: dict[str, tuple[str, int]], exp_dir: pathlib.Path) -> list[dict]:
+    """The files of out/ that the job created, changed, or wrote again with the same bytes.
+
+    The modification time only: tar replaces every file it extracts, so an inode or change time
+    would mark every file fetched back from the GPU box as the job's.
+    """
+    return [o for o in _manifest(exp_dir / "out", exp_dir, skip_out=False)
+            if before.get(o["path"]) != (o["sha256"], (exp_dir / o["path"]).stat().st_mtime_ns)]
+
+
+def _stray_outputs(jobs: list[dict]) -> list[str]:
+    """Files under any exp/*/out that no job of their experiment recorded with these exact bytes."""
+    stray = []
+    for out in sorted((_work() / "exp").glob("*/out")):
+        exp_dir = out.parent
+        known = {(o["path"], o["sha256"]) for j in jobs if j["experiment_id"] == exp_dir.name for o in j["outputs"]}
+        stray += [f"exp/{exp_dir.name}/{o['path']}" for o in _manifest(out, exp_dir, skip_out=False)
+                  if (o["path"], o["sha256"]) not in known]
+    return stray
+
+
+def _jobs() -> list[dict]:
+    return _lines(_work() / "jobs.jsonl")
+
+
+def _append_job(rec: dict) -> None:
+    with open(_work() / "jobs.jsonl", "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.write(json.dumps(rec) + "\n")
+
+
+def _next_id(counter: str, prefix: str) -> str:
+    # A counter under a lock, not len(jobs.jsonl): a job is appended only when it ends, so two
+    # jobs running at once would otherwise both be J<n>.
+    with open(_work() / counter, "a+") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.seek(0)
+        n = int(f.read() or 0) + 1
+        # T<n>'s ids stop at 1000 * n so they never meet the next track's range (J1001 and on).
+        track = os.environ.get("PH_TRACK", "")
+        if track[1:].isdigit() and n > 1000 * int(track[1:]):
+            raise SystemExit(f"atelier: refused: track {track} has used all its {prefix} ids")
+        f.seek(0)
+        f.truncate()
+        f.write(str(n))
+    return f"{prefix}{n}"
+
+
+def _plan() -> dict | None:
+    return _load(_work() / "plan.json", None)
+
+
+def _proposed() -> set[str]:
+    return {e.get("experiment_id") for e in _lines(_work() / "events.jsonl") if e.get("type") == "deviation"}
+
+
+def _inputs_key(inputs: list[dict]) -> list[tuple]:
+    return sorted((i["path"], i["sha256"], i["bytes"]) for i in inputs)
+
+
+def _admit(exp_id: str, command: str, inputs: list[dict]) -> str | None:
+    """Why a new job of exp_id must not start, or None when it may."""
+    plan = _plan()
+    if plan is not None:
+        allowed = {e["id"] for e in plan.get("experiments", [])} | _proposed()
+        if exp_id not in allowed:
+            return f"{exp_id} is not in the plan; atelier deviate it first (one unplanned experiment at most)"
+    all_jobs = _jobs()
+    stray = _stray_outputs(all_jobs)
+    if stray:
+        names = ", ".join(stray[:5]) + (f" and {len(stray) - 5} more" if len(stray) > 5 else "")
+        one = len(stray) == 1
+        return (f"no job of its experiment recorded {names}; if a job is still running, let it finish, "
+                f"otherwise delete {'the file' if one else 'the files'}, or write {'it' if one else 'them'} with atelier run or atelier gpu")
+    jobs = [j for j in all_jobs if j["experiment_id"] == exp_id]
+    if len(jobs) >= MAX_JOBS_PER_EXPERIMENT:
+        return f"{exp_id} has used its {MAX_JOBS_PER_EXPERIMENT} jobs; chain steps into one command"
+    same = [j for j in jobs if j["exit_code"] != 0 and j["command"] == command
+            and _inputs_key(j["inputs"]) == _inputs_key(inputs)]
+    if len(same) >= MAX_IDENTICAL_FAILURES:
+        return f"this command already failed {len(same)} times with the same inputs; change something first"
+    return None
+
+
+def _exp_dir(exp_id: str) -> pathlib.Path:
+    if not SAFE_ID.match(exp_id):
+        raise ValueError(f"experiment id {exp_id!r} must match {SAFE_ID.pattern}")
+    if exp_id == "web":  # atelier web's jobs carry this id; as an experiment its files would count as metrics
+        raise ValueError("'web' is reserved for atelier web's jobs; name the experiment E<n>")
+    return _work() / "exp" / exp_id
+
+
+def _box(route: str, body: dict, exp_id: str | None = None,
+         wait: float | None = None) -> tuple[dict | None, str]:
+    """Where a job or a dataset goes and its tokens, from the API's `gpu` or `data` route, which
+    starts the box when it is off and refuses what the track may not do: a job for another
+    track's experiment, more shares than the track holds, a spent GPU budget, a dataset name
+    that is taken. While the box starts, an event per poll keeps the run from counting as
+    stalled: an experiment event for a job, a heartbeat otherwise."""
+    url = f"{os.environ['PH_API_URL'].rstrip('/')}/api/runs/{os.environ['PH_RUN_ID']}/{route}"
+    if wait is None:
+        wait = float(os.environ.get("PH_GPU_WAIT_S", GPU_WAIT_S))
+    poll = float(os.environ.get("PH_GPU_POLL_S", GPU_POLL_S))
+    deadline = time.monotonic() + wait
+    while True:
+        status, payload = _post_web(url, os.environ["PH_RUN_TOKEN"], body)
+        detail = payload.get("detail") or f"HTTP {status}"
+        if status == 200 and isinstance(payload.get("host"), str):
+            return payload, ""
+        if status == 403:
+            return None, f"the API refused this GPU {'job' if exp_id else 'dataset move'}: {detail}"
+        if status not in GPU_RETRY:
+            return None, f"the GPU box is not available: {detail}"
+        if time.monotonic() >= deadline:
+            return None, f"the GPU box did not start within {wait / 60:.0f} minutes: {detail}"
+        if exp_id:
+            emit("experiment", f"waiting for the GPU box: {detail}", experiment_id=exp_id, status="pending")
+        else:
+            emit("heartbeat", f"waiting for the GPU box: {detail}")
+        print(f"atelier gpu: {detail}; asking again in {poll:.0f} s", file=sys.stderr)
+        time.sleep(poll)
+
+
+RUN_JOB_REFUSED = "run-job: refused:"  # beside REFUSED, atelier's own exit code for a refusal
+
+
+def _ssh(box: dict) -> list[str]:
+    known = _work() / ".gpu_known_hosts"
+    if box.get("known_host"):
+        known.write_text(box["known_host"] + "\n")
+    # A box the API created comes with its host key. A fixed box has none: its first connection
+    # records one in this file, which later jobs keep.
+    checking = "yes" if box.get("known_host") else "accept-new"
+    return ["ssh", "-i", os.environ["PH_GPU_KEY"], "-o", f"UserKnownHostsFile={known}",
+            "-o", f"StrictHostKeyChecking={checking}", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
+            box["host"]]
+
+
+def gpu(exp_id: str, cmd: list[str], shares=None) -> int:
+    exp_dir = _exp_dir(exp_id)
+    exp_dir.mkdir(parents=True, exist_ok=True)
+    command = shlex.join(cmd)
+    inputs = _manifest(exp_dir, exp_dir, skip_out=True)
+    why = _admit(exp_id, command, inputs)
+    if why:
+        return _refuse(exp_id, why)
+    out_before = _out_state(exp_dir)
+    job_id = _next_id(".job_seq", "J")
+    box, why = _box("gpu", {"experiment": exp_id, "job": job_id, "shares": shares}, exp_id)
+    if box is None:
+        return _refuse(exp_id, why)
+    ssh = _ssh(box)
+    # GPU time counts in whole GPUs: a job on N quarter-GPU shares uses N/4 of its wall time.
+    weight = box["shares"] / 4
+    log_rel = f"exp/{exp_id}/gpu-{job_id}.log"
+    emit("experiment", f"{job_id} GPU job started on {box['shares']} shares: {command[:200]}",
+         experiment_id=exp_id, status="running", job_id=job_id)
+    started, start = _now(), time.monotonic()
+    beating = _beating(30, "GPU job running", exp_id, job_id,
+                       lambda: {"gpu_seconds": round(_used() + (time.monotonic() - start) * weight, 1)})
+    with beating, open(_work() / log_rel, "w") as log:
+        tar = subprocess.Popen(["tar", "-C", str(exp_dir), "--exclude=./out", "--exclude=./run-J*",
+                                "--exclude=./gpu-J*", "-cf", "-", "."], stdout=subprocess.PIPE)
+        code = subprocess.call([*ssh, f"job {box['token']} -- {command}"],
+                               stdin=tar.stdout, stdout=log, stderr=subprocess.STDOUT)
+        tar.stdout.close()
+        tar.wait()
+    with open(_work() / log_rel, "rb") as f:  # the tail only: a job's log can be hours long
+        f.seek(0, os.SEEK_END)
+        f.seek(max(0, f.tell() - 4096))
+        said = f.read().decode(errors="replace")
+    # ssh may print a host key warning first, so run-job's refusal is the last line.
+    last = said.rstrip().splitlines()[-1] if said.strip() else ""
+    # Exit 3 (token), 6 (doctor) and 7 (shares held) are run-job's refusals: it ran nothing, so
+    # there is no job to record. A job whose own output ends that way exits some other code.
+    if code in (3, 6, 7) and last.startswith(RUN_JOB_REFUSED):
+        (_work() / log_rel).unlink()
+        refusal = last[len(RUN_JOB_REFUSED):].strip()[:300]
+        emit("experiment", f"{job_id} GPU job refused: {refusal}", experiment_id=exp_id,
+             status="failed", job_id=job_id)  # closes the "running" event above
+        return _refuse(exp_id, refusal)
+    took = (time.monotonic() - start) * weight
+    _add_used(took)
+    (exp_dir / "out").mkdir(exist_ok=True)
+    fetch = subprocess.Popen([*ssh, f"fetch {box['fetch']}"], stdout=subprocess.PIPE)
+    subprocess.call(["tar", "-C", str(exp_dir / "out"), "-xf", "-"], stdin=fetch.stdout)
+    fetch.stdout.close()
+    copied = fetch.wait() == 0
+    _append_job({"job_id": job_id, "experiment_id": exp_id, "kind": "gpu", "command": command,
+                 "inputs": inputs, "started_at": started, "ended_at": _now(), "exit_code": code,
+                 "gpu_seconds": round(took, 1), "log_path": log_rel,
+                 "outputs": _written_since(out_before, exp_dir)})
+    status = "done" if code == 0 else "failed"
+    tail = "" if code == 0 else ": " + said[-600:]
+    if not copied:
+        tail += " (out/ was not copied back: the GPU box refused or dropped the fetch)"
+    emit("experiment", f"{job_id} GPU job {status} (exit {code}){tail}", experiment_id=exp_id, status=status,
+         job_id=job_id, gpu_seconds=round(took, 1))
+    return code
+
+
+# Under the agent's 20-minute Bash timeout (BASH_DEFAULT_TIMEOUT_MS in run.sh), with room for the
+# box to start inside the wait: a call the agent's tool kills never prints its refusal. The
+# timeout bounds the board wait and the box start together.
+WAIT_DATA_S = 900
+WAIT_DATA_POLL_S = 15
+HEARTBEAT_EVERY = 4  # polls: a heartbeat a minute keeps the run's no-progress stop away
+
+
+def dataset_put(name: str, rel: str) -> int:
+    if not SAFE_ID.match(name):
+        raise ValueError(f"a dataset's name must match {SAFE_ID.pattern}")
+    src = (_work() / rel).resolve()
+    if not src.is_dir() or _work().resolve() not in src.parents:
+        return _refuse(None, f"{rel} is not a folder under /work")
+    box, why = _box("data", {"name": name, "use": "put"})
+    if box is None:
+        return _refuse(None, why)
+    tar = subprocess.Popen(["tar", "-C", str(src), "-cf", "-", "."], stdout=subprocess.PIPE)
+    done = subprocess.run([*_ssh(box), f"put {box['token']}"], stdin=tar.stdout,
+                          capture_output=True, text=True)
+    tar.stdout.close()
+    if done.returncode != 0:
+        tar.wait()
+        return _refuse(None, f"the GPU box refused the dataset: {done.stderr.strip()[-300:]}")
+    if tar.wait() != 0:
+        # tar finishes a valid archive after an unreadable or changing file, so the box took it.
+        return _refuse(None, f"tar could not read all of {rel}, so the dataset {name} on the GPU box is "
+                       "incomplete and nothing was posted; the box takes no second put of that name, "
+                       "so fix the folder and use a new name")
+    files = sum(1 for p in src.rglob("*") if p.is_file())
+    text = f"{name}: {files} files from {rel}"
+    status, payload = _api("POST", "data", {"name": name, "use": "done", "text": text})
+    if status != 201:
+        return _refuse(None, f"the dataset {name} is on the GPU box but the board refused it "
+                       f"({_why(status, payload)}); the box takes no second put of that name, "
+                       "so use a new name")
+    print(payload["id"])
+    return 0
+
+
+def _posted(name: str) -> bool:
+    status, payload = _api("GET", "board?after=0")
+    posts = (payload.get("posts") or []) if status == 200 else []
+    return any(p.get("kind") == "dataset" and p.get("name") == name for p in posts)
+
+
+def wait_data(name: str, timeout: float) -> int:
+    """Blocks until another track posts the dataset, then copies it into /work/data/<name>."""
+    deadline, polls = time.monotonic() + timeout, 0
+    while not _posted(name):
+        if time.monotonic() >= deadline:
+            return _refuse(None, f"no track posted the dataset {name} within {timeout / 60:.0f} minutes")
+        if polls % HEARTBEAT_EVERY == 0:
+            emit("heartbeat", f"waiting for the dataset {name}")
+        polls += 1
+        time.sleep(WAIT_DATA_POLL_S)
+    # One deadline for the whole command: the agent's Bash tool kills a call past 20 minutes.
+    box, why = _box("data", {"name": name, "use": "get"}, wait=max(0.0, deadline - time.monotonic()))
+    if box is None:
+        return _refuse(None, why)
+    dest = _work() / "data" / name
+    dest.mkdir(parents=True, exist_ok=True)
+    get = subprocess.Popen([*_ssh(box), f"get {box['token']}"], stdout=subprocess.PIPE)
+    untar = subprocess.call(["tar", "-C", str(dest), "-xf", "-"], stdin=get.stdout)
+    get.stdout.close()
+    get.wait()
+    if get.returncode != 0 or untar != 0:
+        return _refuse(None, f"copying the dataset {name} from the GPU box failed")
+    print(f"/work/data/{name}")
+    return 0
+
+
+def run_cpu(exp_id: str, cmd: list[str]) -> int:
+    exp_dir = _exp_dir(exp_id)
+    (exp_dir / "out").mkdir(parents=True, exist_ok=True)
+    command = shlex.join(cmd)
+    inputs = _manifest(exp_dir, exp_dir, skip_out=True)
+    why = _admit(exp_id, command, inputs)
+    if why:
+        return _refuse(exp_id, why)
+    out_before = _out_state(exp_dir)
+    job_id = _next_id(".job_seq", "J")
+    log_rel = f"exp/{exp_id}/run-{job_id}.log"
+    started = _now()
+    emit("experiment", f"{job_id} started: {command[:200]}", experiment_id=exp_id, status="running", job_id=job_id)
+    # The API stops the run after 8 minutes with no line, and a CPU job may run for 10.
+    with _beating(CPU_HEARTBEAT_S, "CPU job running", exp_id, job_id), open(_work() / log_rel, "w") as log:
+        try:
+            proc = subprocess.Popen(cmd, cwd=exp_dir, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        except OSError as e:
+            log.write(f"atelier: could not start the command: {e}\n")
+            code = 127
+        else:
+            try:
+                code = proc.wait(timeout=CPU_TIMEOUT_S)
+            except subprocess.TimeoutExpired:
+                log.write(f"\nph: killed after {CPU_TIMEOUT_S} s\n")
+                code = 124
+            # The whole group, after a normal exit too: a child left in the background must not
+            # write into out/ after the manifest below is taken.
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait()
+    _append_job({"job_id": job_id, "experiment_id": exp_id, "kind": "cpu", "command": command,
+                 "inputs": inputs, "started_at": started, "ended_at": _now(), "exit_code": code,
+                 "gpu_seconds": 0, "log_path": log_rel,
+                 "outputs": _written_since(out_before, exp_dir)})
+    status = "done" if code == 0 else "failed"
+    # Closes the "running" line above, as a GPU job's end does: the run page and the bundle take
+    # an experiment's status from its last experiment line.
+    emit("experiment", f"{job_id} {status} (exit {code})", experiment_id=exp_id, status=status, job_id=job_id)
+    return code
+
+
+def _number_at(data, key: str, rel: str):
+    """The finite number at key of a parsed file, or None after printing why there is none."""
+    value = verify.evidence.value_at(data, key)
+    if value is verify.evidence.MISSING or not verify.evidence.finite(value):
+        print(f"atelier metric: {rel} has no number at {key}", file=sys.stderr)
+        return None
+    return value
+
+
+def metric(exp_id: str, name: str, from_path: str, key: str, baseline_key: str | None) -> int:
+    exp_dir = _exp_dir(exp_id)
+    art = (exp_dir / from_path).resolve()
+    if not art.is_file() or exp_dir.resolve() not in art.parents:
+        print(f"atelier metric: {from_path} is not a file under exp/{exp_id}/", file=sys.stderr)
+        return 1
+    rel, sha = str(art.relative_to(exp_dir.resolve())), _sha(art)
+    producers = [j for j in _jobs() if j["experiment_id"] == exp_id and j["exit_code"] == 0
+                 and any(o["path"] == rel and o["sha256"] == sha for o in j["outputs"])]
+    if not producers:
+        print(f"atelier metric: no successful atelier job of {exp_id} produced {rel}; run the command through atelier run or atelier gpu",
+              file=sys.stderr)
+        return 1
+    if art.stat().st_size > verify.evidence.ARTIFACT_MAX_BYTES:
+        print(f"atelier metric: {rel} is over {verify.evidence.ARTIFACT_MAX_BYTES} bytes; have the job write its "
+              "numbers to a small file such as out/score.json", file=sys.stderr)
+        return 1
+    try:
+        data = json.loads(art.read_text(errors="replace"))
+    except (ValueError, RecursionError):
+        print(f"atelier metric: {rel} is not JSON; have the job write its numbers to a JSON file such as out/score.json",
+              file=sys.stderr)
+        return 1
+    value = _number_at(data, key, rel)
+    baseline = None if baseline_key is None else _number_at(data, baseline_key, rel)
+    if value is None or (baseline_key is not None and baseline is None):
+        return 1
+    emit("metric", f"{name} {value}" + ("" if baseline is None else f" vs {baseline}"),
+         id=f"{exp_id}:{name}", experiment_id=exp_id, name=name, value=value, baseline=baseline,
+         job_id=producers[-1]["job_id"],
+         artifact={"path": rel, "sha256": sha, "key": key, "baseline_key": baseline_key})
+    return 0
+
+
+def deviate(exp_id: str, why: str) -> int:
+    _exp_dir(exp_id)
+    plan = _plan() or {}
+    if exp_id in {e["id"] for e in plan.get("experiments", [])}:
+        return _refuse(exp_id, f"{exp_id} is already in the plan; run it with atelier run or atelier gpu")
+    track = (plan.get("tracks") or [{}])[0].get("id")
+    # The API keeps an unplanned experiment's owner by this prefix: two tracks never share an id.
+    if track and not re.fullmatch(re.escape(track) + r"E[0-9]+", exp_id):
+        return _refuse(exp_id, f"an unplanned experiment of {track} is named {track}E<n>, such as {track}E1")
+    already = _proposed()
+    if already:
+        return _refuse(exp_id, f"{', '.join(sorted(already))} was already allowed by deviate; one unplanned experiment at most")
+    emit("deviation", why, experiment_id=exp_id)
+    return 0
+
+
+def sources(which: str | None) -> int:
+    srcs = _load(_work() / "sources.json", [])
+    if which is None:
+        for s in srcs:
+            print(f"{s['id']}  {str(s.get('sections', '?')):>3} sections  {s.get('title', '')}  {s.get('url', '')}")
+        return 0
+    match = [s for s in srcs if s["id"] == which]
+    if not match:
+        print(f"atelier sources: no source {which}", file=sys.stderr)
+        return 1
+    print(json.dumps(match[0], indent=1))
+    print(f"Read it with: atelier read {which}")
+    return 0
+
+
+def read(source: str, section: int) -> int:
+    """One section of a source, from the API, which records that this run read it."""
+    if not SOURCE_ID.fullmatch(source) or section < 0:
+        raise ValueError("atelier read takes a source id such as S3, and --section from 0")
+    url = f"{os.environ['PH_API_URL'].rstrip('/')}/api/runs/{os.environ['PH_RUN_ID']}/read"
+    status, payload = _post_web(url, os.environ["PH_RUN_TOKEN"], {"source": source, "section": section})
+    if status != 200:
+        detail = payload.get("detail") or f"HTTP {status}"
+        print(f"atelier read: {detail}", file=sys.stderr)
+        return REFUSED if status in (401, 404, 422) else 1
+    text = payload.get("text")
+    if not isinstance(text, str) or payload.get("source") != source or payload.get("section") != section:
+        print(f"atelier read: the API did not answer with section {section} of {source}; nothing was recorded", file=sys.stderr)
+        return 1
+    try:
+        body = text.encode()
+    except UnicodeEncodeError:
+        print(f"atelier read: the text of {source} section {section} is not valid text; nothing was recorded", file=sys.stderr)
+        return 1
+    path = _work() / "read" / source / f"{section}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body)
+    with open(_work() / "reads.jsonl", "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.write(json.dumps({"ts": _now(), "source": source, "section": section, "chars": len(text),
+                            "sha256": hashlib.sha256(body).hexdigest()}) + "\n")
+    emit("step", f"read {source} section {section} ({len(text)} chars)")
+    outline = payload.get("outline")
+    for part in outline if isinstance(outline, list) else []:
+        if not isinstance(part, dict):
+            continue
+        mark = ">" if part.get("section") == section else " "
+        print(f"{mark} {part.get('section')}  {part.get('heading')}  ({part.get('chars')} chars)")
+    print(f"\n{text}")
+    return 0
+
+
+def show_verdicts() -> int:
+    plan = _plan() or {}
+    if plan.get("kind") != "test":
+        print("This is an explore run: it has no pass rules, and its verdicts are yours.")
+        return 0
+    problems = verify.verdicts.rule_problems(plan)
+    if problems:
+        print("atelier verdicts: the pass rules cannot be computed:\n- " + "\n- ".join(problems), file=sys.stderr)
+        return 1
+    metrics = {e["id"]: e for e in _lines(_work() / "events.jsonl") if e.get("type") == "metric" and isinstance(e.get("id"), str)}
+    for rule, verdict in zip(plan["pass_rules"], verify.verdicts.compute_all(plan, metrics)):
+        print(f"{verdict['hypothesis_id']}: {verdict['verdict']}. {verdict['evidence']}")
+        if len(verify.verdicts.seeds_of(rule, metrics)) < rule["seeds"]:
+            print(f"{verdict['hypothesis_id']}: record each seed as atelier metric {rule['experiment']} {rule['metric']}_seed<n> "
+                  "--from <file> --key <key> --baseline-key <key>")
+    return 0
+
+
+def _as_of(value: str | None) -> str | None:
+    if value is None:
+        return None
+    try:
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            datetime.strptime(value, "%Y-%m-%d")
+            return value + "T00:00:00Z"
+        if datetime.fromisoformat(value.replace("Z", "+00:00")).tzinfo is not None:  # noqa: FURB162 - "Z" needs 3.11
+            return value
+    except ValueError:
+        pass
+    raise ValueError(f"--as-of {value!r} must be YYYY-MM-DD or an RFC 3339 time with a timezone")
+
+
+def _post_web(url: str, token: str, body: dict | None, method: str = "POST",
+              timeout: float = WEB_TIMEOUT_S) -> tuple[int, dict]:
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(url, data=data, method=method, headers={
+        "Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+    try:
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                status, payload = resp.status, json.loads(resp.read())
+        except urllib.error.HTTPError as e:
+            status, payload = e.code, json.loads(e.read() or b"{}")
+    # URLError is an OSError, a body cut off mid-way an HTTPException, a body that is not JSON a
+    # ValueError. Every one must still end as a job record, never a traceback.
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        return 0, {"detail": f"no usable answer from the API: {e!r}"}
+    if not isinstance(payload, dict):
+        return 0, {"detail": f"the API answered HTTP {status} with a body that is not a JSON object"}
+    return status, payload
+
+
+BOARD_KINDS = ("finding", "request", "warning", "message")
+NOTICE_TIMEOUT_S = 5  # a notice is never worth holding a command up for
+
+
+def _api(method: str, route: str, body: dict | None = None,
+         timeout: float = WEB_TIMEOUT_S) -> tuple[int, dict]:
+    url = f"{os.environ['PH_API_URL'].rstrip('/')}/api/runs/{os.environ['PH_RUN_ID']}/{route}"
+    return _post_web(url, os.environ["PH_RUN_TOKEN"], body, method, timeout)
+
+
+def _post_line(p: dict) -> str:
+    head = f"{p['id']} {p.get('track') or 'lead'}" + (f" to {p['to']}" if p.get("to") else "")
+    tag = p["kind"] + (f" {p['name']}" if p.get("name") else "")
+    tag += f", {p['answer']}" if p.get("answer") else ""
+    # One line: a track's newline must not print a line that reads as another post or a lead notice.
+    return f"{head} [{tag}]: {' '.join(str(p['text']).split())}"
+
+
+def _why(status: int, payload: dict) -> str:
+    """The API's reason for a refusal: a string, or the first message of a validation error."""
+    detail = payload.get("detail")
+    if isinstance(detail, list) and detail:
+        detail = detail[0].get("msg") if isinstance(detail[0], dict) else detail[0]
+    return str(detail or f"HTTP {status}")
+
+
+def _board_post(body: dict) -> int:
+    status, payload = _api("POST", "board", body)
+    if status != 201:
+        print(f"atelier: the board refused the post: {_why(status, payload)}", file=sys.stderr)
+        return REFUSED
+    print(payload["id"])
+    return 0
+
+
+def post(kind: str, words: list) -> int:
+    if kind not in BOARD_KINDS:
+        raise ValueError(f"atelier post takes {', '.join(BOARD_KINDS)}; a new track is atelier propose, "
+                         "a dataset atelier dataset put")
+    to = None
+    if "--to" in words:
+        i = words.index("--to")
+        to, words = words[i + 1], words[:i] + words[i + 2:]
+    return _board_post({"kind": kind, "text": " ".join(words), "to": to})
+
+
+def propose(title: str, brief: list) -> int:
+    """A new track for the lead to answer: accept, merge into a track, run as jobs, or reject."""
+    return _board_post({"kind": "proposal", "text": f"{title}: {' '.join(brief)}", "to": None})
+
+
+def _seen(name: str) -> int:
+    p = _work() / name
+    try:
+        return int(p.read_text() or 0)
+    except (OSError, ValueError):
+        return 0
+
+
+def board(show_all: bool) -> int:
+    after = 0 if show_all else _seen(".board_read")
+    status, payload = _api("GET", f"board?after={after}")
+    if status != 200:
+        print(f"atelier: the board did not answer: {_why(status, payload)}", file=sys.stderr)
+        return REFUSED
+    posts = payload.get("posts") or []
+    for p in posts:
+        print(_post_line(p))
+    if posts:
+        last = posts[-1]["n"]
+        # The notices' cursor moves too, so a post shown here is not printed again after the next command.
+        (_work() / ".board_read").write_text(str(max(last, _seen(".board_read"))))
+        (_work() / ".board_notified").write_text(str(max(last, _seen(".board_notified"))))
+    return 0
+
+
+def _notices() -> None:
+    """New posts to this track or by the lead, on stderr, so the agent reads a message in the
+    result of whatever it ran next. Never fails or slows the command more than a few seconds."""
+    if not all(os.environ.get(k) for k in ("PH_API_URL", "PH_RUN_ID", "PH_RUN_TOKEN")):
+        return
+    after = _seen(".board_notified")
+    status, payload = _api("GET", f"board?after={after}", timeout=NOTICE_TIMEOUT_S)
+    posts = payload.get("posts") if status == 200 else None
+    if not posts:
+        return
+    me = os.environ.get("PH_TRACK")
+    for p in posts:
+        if p.get("track") != me and (p.get("to") == me or p.get("track") is None):
+            print(f"atelier: board {_post_line(p)}", file=sys.stderr)
+    (_work() / ".board_notified").write_text(str(posts[-1]["n"]))
+
+
+def web(kind: str, args: list[str]) -> int:
+    positional, opts, i = [], {}, 0
+    while i < len(args):
+        if args[i] in ("--as-of", "--n"):
+            opts[args[i]] = args[i + 1]
+            i += 2
+        else:
+            positional.append(args[i])
+            i += 1
+    as_of = _as_of(opts.get("--as-of"))
+    if kind == "search":
+        n = int(opts.get("--n", 8))
+        if not positional or not 1 <= n <= 10:
+            raise ValueError("atelier web search needs a query, and --n from 1 to 10")
+        body = {"query": " ".join(positional), "as_of": as_of, "max_results": n}
+    elif kind == "fetch":
+        if len(positional) != 1:
+            raise ValueError("atelier web fetch needs exactly one URL")
+        body = {"url": positional[0], "as_of": as_of}
+    else:
+        raise ValueError(f"unknown command atelier web {kind}")
+
+    url = f"{os.environ['PH_API_URL'].rstrip('/')}/api/runs/{os.environ['PH_RUN_ID']}/web/{kind}"
+    token = os.environ["PH_RUN_TOKEN"]
+    job_id, web_id = _next_id(".job_seq", "J"), _next_id(".web_seq", "W")
+    (_work() / "web").mkdir(exist_ok=True)
+    started = _now()
+    status, payload = _post_web(url, token, body)
+    if status == 200:
+        rel = f"web/{web_id}.json" if kind == "search" else f"web/{web_id}.md"
+        path = _work() / rel
+        path.write_text(json.dumps(payload, indent=1) + "\n" if kind == "search" else payload.get("content") or "")
+        outputs, log_rel, code = [{"path": rel, "sha256": _sha(path), "bytes": path.stat().st_size}], rel, 0
+    else:
+        detail = payload.get("detail") or f"HTTP {status}"
+        log_rel, outputs, code = f"web/{web_id}.err", [], 1
+        (_work() / log_rel).write_text(f"HTTP {status}: {detail}\n")
+    _append_job({"job_id": job_id, "experiment_id": "web", "kind": "web", "command": "atelier web " + shlex.join([kind, *args]),
+                 "inputs": [], "started_at": started, "ended_at": _now(), "exit_code": code,
+                 "gpu_seconds": 0, "log_path": log_rel, "outputs": outputs})
+    if code:
+        emit("error", f"{job_id} atelier web {kind} failed: {detail}")
+        print(f"atelier web: {detail}", file=sys.stderr)
+        return REFUSED if status in WEB_REFUSED else 1
+
+    if kind == "search":
+        results = payload.get("results", [])
+        when = f", as of {payload['as_of']}" if payload.get("as_of") else ""
+        print(f"{path}: {len(results)} results{when}")
+        for r in results:
+            print(f"  {r.get('title') or '(untitled)'} | {r.get('url')} | published {r.get('published_at') or '?'}"
+                  f" | acquired {r.get('acquired_at') or '?'}")
+        emit("step", f"{job_id} web search: {body['query'][:120]} ({len(results)} results{when})")
+    else:
+        content = payload.get("content") or ""
+        cut = f" (truncated from {payload.get('total_chars')})" if payload.get("truncated") else ""
+        print(f"{path}: {len(content)} chars{cut}, acquired {payload.get('acquired_at') or '?'}, "
+              f"status {payload.get('status')}")
+        emit("step", f"{job_id} web fetch: {body['url'][:160]} ({payload.get('status')})")
+    return 0
+
+
+def _pi_line(msg):
+    """pi 1.8.0's JSON events: assistant text arrives whole in message_end, a tool call in
+    tool_execution_start, and the run ends with agent_settled."""
+    kind = msg.get("type")
+    if kind == "message_end" and (msg.get("message") or {}).get("role") == "assistant":
+        parts = msg["message"].get("content") or []
+        text = "".join(p.get("text", "") for p in parts if p.get("type") == "text")
+        if text.strip():
+            return {"ts": _now(), "type": "text", "message": text[:2000]}
+    elif kind == "tool_execution_start":
+        return {"ts": _now(), "type": "tool", "name": msg.get("toolName"),
+                "message": json.dumps(msg.get("args", {}))[:500]}
+    elif kind == "agent_settled":
+        return {"ts": _now(), "type": "result", "message": "agent finished",
+                "cost_usd": None, "turns": None}
+    return None
+
+
+def filter_lines(lines, last_error=None):
+    """last_error, a list the caller owns, ends holding the error of the last assistant message
+    pi sent, or nothing: pi retries a 429 three times, then settles and exits 0, so the exit
+    code alone cannot tell a failed model call from a finished run."""
+    for raw in lines:
+        try:
+            msg = json.loads(raw)
+        except ValueError:
+            continue
+        if last_error is not None and msg.get("type") == "message_end":
+            m = msg.get("message") or {}
+            if m.get("role") == "assistant":
+                last_error[:] = [m.get("errorMessage") or "error"] if m.get("stopReason") == "error" else []
+        if msg.get("type") == "assistant":
+            for part in msg.get("message", {}).get("content", []):
+                if part.get("type") == "text" and part.get("text", "").strip():
+                    yield json.dumps({"ts": _now(), "type": "text", "message": part["text"][:2000]})
+                elif part.get("type") == "tool_use":
+                    detail = json.dumps(part.get("input", {}))[:500]
+                    yield json.dumps({"ts": _now(), "type": "tool", "name": part.get("name"), "message": detail})
+        elif msg.get("type") == "result":
+            yield json.dumps({"ts": _now(), "type": "result", "message": "agent finished",
+                              "cost_usd": msg.get("total_cost_usd"), "turns": msg.get("num_turns")})
+        else:
+            line = _pi_line(msg)
+            if line:
+                yield json.dumps(line)
+
+
+def finish() -> int:
+    try:
+        problems = verify.check(_work())
+    except Exception as e:  # noqa: BLE001 - whatever the gate raised, nothing may be recorded as finished
+        print(f"atelier finish: the gate could not run: {e}", file=sys.stderr)
+        return 1
+    if problems:
+        print("atelier finish: fix these, then run atelier finish again:\n- " + "\n- ".join(problems), file=sys.stderr)
+        return 1
+    emit("finished", "results and report passed the provenance and citation checks")
+    if (_plan() or {}).get("kind") == "test":
+        show_verdicts()
+    return 0
+
+
+USAGE = """usage:
+  atelier sources [S#]
+  atelier read <S#> [--section N]
+  atelier run <exp> -- <command...>
+  atelier gpu <exp> [--shares N] -- <command...>
+  atelier metric <exp> <name> --from <path> --key <dotted.key> [--baseline-key <dotted.key>]
+  atelier deviate <exp> "<why>"
+  atelier post <finding|request|warning|message> <text...> [--to T<n>|lead]
+  atelier propose "<title>" -- <brief...>
+  atelier board [--all]
+  atelier dataset put <name> <dir>
+  atelier wait-data <name> [--timeout S]
+  atelier web search <query> [--as-of DATE] [--n N]
+  atelier web fetch <url> [--as-of DATE]
+  atelier note <text>
+  atelier verdicts
+  atelier finish
+  atelier event <type> <message> [--key value]...
+  atelier filter-agent"""
+
+
+def _after_sep(rest: list[str]) -> list[str]:
+    cmd = rest[rest.index("--") + 1:]
+    if not cmd:
+        raise ValueError("no command after --")
+    return cmd
+
+
+METRIC_FORM = "atelier metric <exp> <name> --from <path> --key <dotted.key> [--baseline-key <dotted.key>]"
+
+
+def _metric_options(args: list[str]) -> dict[str, str]:
+    """--from, --key and --baseline-key with their values. The value is read from the file and
+    never typed, so a number or --baseline here is a usage error."""
+    allowed = ("--from", "--key", "--baseline-key")
+    opts = {args[i]: args[i + 1] for i in range(0, len(args) - 1, 2) if args[i] in allowed}
+    if len(args) % 2 or len(opts) != len(args) // 2 or not {"--from", "--key"} <= opts.keys():
+        raise ValueError(f"the value of a metric is read from the file, not typed. Use: {METRIC_FORM}")
+    return opts
+
+
+QUIET = ("event", "filter-agent", "board")  # the agent's own records, and the board read itself
+
+
+def main(argv: list[str]) -> int:
+    code = _command(argv)
+    if argv and argv[0] not in QUIET:
+        try:
+            _notices()
+        except (KeyError, TypeError, AttributeError, OSError) as e:  # the command already ran
+            print(f"atelier: could not read the board's new posts: {e!r}", file=sys.stderr)
+    return code
+
+
+def _command(argv: list[str]) -> int:
+    try:
+        cmd, rest = argv[0], argv[1:]
+        if cmd == "event":
+            if rest[0] in OWNED_EVENTS:
+                return _refuse(None, f"atelier event cannot write a {rest[0]} record; use {OWNED_EVENTS[rest[0]]}")
+            extra = rest[2:]
+            emit(rest[0], rest[1], **{extra[i].lstrip("-"): _coerce(extra[i + 1]) for i in range(0, len(extra) - 1, 2)})
+            return 0
+        if cmd == "gpu":
+            head = rest[:rest.index("--")] if "--" in rest else rest
+            if head[1:] and (head[1] != "--shares" or len(head) != 3):
+                raise ValueError("atelier gpu takes an experiment id, then at most --shares N, then --")
+            shares = int(head[2]) if len(head) == 3 else None
+            if shares is not None and not 1 <= shares <= 4:
+                raise ValueError("--shares takes 1 to 4 quarter-GPU shares")
+            return gpu(rest[0], _after_sep(rest), shares)
+        if cmd == "run":
+            return run_cpu(rest[0], _after_sep(rest))
+        if cmd == "metric":
+            o = _metric_options(rest[2:])
+            return metric(rest[0], rest[1], o["--from"], o["--key"], o.get("--baseline-key"))
+        if cmd == "deviate":
+            return deviate(rest[0], " ".join(rest[1:]))
+        if cmd == "post":
+            return post(rest[0], rest[1:])
+        if cmd == "propose":
+            return propose(rest[0], _after_sep(rest))
+        if cmd == "board":
+            if rest not in ([], ["--all"]):
+                raise ValueError("atelier board takes at most --all")
+            return board(rest == ["--all"])
+        if cmd == "dataset":
+            if rest[:1] != ["put"] or len(rest) != 3:
+                raise ValueError("atelier dataset put <name> <folder under /work>")
+            return dataset_put(rest[1], rest[2])
+        if cmd == "wait-data":
+            if len(rest) not in (1, 3) or (len(rest) == 3 and rest[1] != "--timeout"):
+                raise ValueError("atelier wait-data <name> [--timeout SECONDS]")
+            return wait_data(rest[0], float(rest[2]) if len(rest) == 3 else WAIT_DATA_S)
+        if cmd == "note":
+            emit("step", " ".join(rest))
+            return 0
+        if cmd == "finish":
+            return finish()
+        if cmd == "sources":
+            return sources(rest[0] if rest else None)
+        if cmd == "read":
+            if len(rest) not in (1, 3) or (len(rest) == 3 and rest[1] != "--section"):
+                raise ValueError("atelier read takes a source id and at most --section N")
+            return read(rest[0], int(rest[2]) if len(rest) == 3 else 0)
+        if cmd == "verdicts":
+            return show_verdicts()
+        if cmd == "web":
+            return web(rest[0], rest[1:])
+        if cmd == "filter-agent":
+            last_error = []
+            for out in filter_lines(sys.stdin, last_error):
+                print(out, flush=True)
+            if last_error:
+                print(f"atelier filter-agent: the agent's last model call failed: {last_error[0][:300]}", file=sys.stderr)
+            return 1 if last_error else 0
+    except (IndexError, KeyError, ValueError) as e:
+        print(f"atelier: {e}\n{USAGE}", file=sys.stderr)
+        return 2
+    print(USAGE, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

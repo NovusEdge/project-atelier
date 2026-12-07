@@ -80,7 +80,7 @@
   "limits": {
    "gpu_budget_seconds": 600,
    "cpu_job_seconds": 600,
-   "jobs_per_experiment": 4,
+   "jobs_per_experiment": 3,
    "identical_failures": 2,
    "agent_turns": 60,
    "wall_clock_seconds": 1500,
@@ -106,7 +106,7 @@
    "experiment_id": "web",
    "track_id": "T1",
    "kind": "web",
-   "command": "ph web search 'curriculum order small language models' --n 5",
+   "command": "atelier web search 'curriculum order small language models' --n 5",
    "inputs": [],
    "outputs": [],
    "exit_code": 0,
@@ -120,7 +120,7 @@
    "experiment_id": "web",
    "track_id": "T1",
    "kind": "web",
-   "command": "ph web fetch https://example.org/sources/1",
+   "command": "atelier web fetch https://example.org/sources/1",
    "inputs": [],
    "outputs": [],
    "exit_code": 0,
@@ -134,7 +134,7 @@
    "experiment_id": "web",
    "track_id": "T1",
    "kind": "web",
-   "command": "ph web fetch https://example.org/sources/2",
+   "command": "atelier web fetch https://example.org/sources/2",
    "inputs": [],
    "outputs": [],
    "exit_code": 0,
@@ -175,5 +175,11 @@
   "tokens_out": 1900,
   "wall_seconds": 30.0
  },
- "media": []
+ "media": [],
+ "license": null,
+ "node": null,
+ "fork_of": null,
+ "reproduces": null,
+ "reproduction": null,
+ "code": []
 }

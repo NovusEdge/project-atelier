@@ -1,50 +1,81 @@
 # GPU box
 
-One warm Verda H100 that runs every GPU job through the forced command `run-job`. The steps were tested by hand on 3 December 2026.
+One Verda GPU instance runs every GPU job, through the forced command `run-job`. With `GPU_BOX_COMMAND` set, the API creates it when an approved plan has GPU time and deletes it after `GPU_IDLE_MINUTES` (15) without a job. Its caches live on one volume that outlives every instance: Docker's and containerd's image stores, the Hugging Face cache, the uv cache, prepared data and run outputs.
 
-The box bills from `up` until `down`: $5.508/h on-demand, $2.754/h spot, which Verda can evict without warning. At 11:32 on 3 December no single H100 was on-demand; check with `--spot` or `--type 1H200.141S.44V` (Hopper, same image, $7.184/h).
+The instance bills from `up` to `down`, about $5.6 an hour for an H100. The volume bills $0.20 per GiB a month for as long as it exists, attached or not. Verda bills a shut-down instance too, which is why "off" means deleted.
+
+Stopping a track does not cancel its GPU job: the job runs to its token's timeout, and its outputs are not collected.
+
+`box.py` is the only file that knows Verda. The rest runs on any Ubuntu 24.04 machine with an NVIDIA driver (580 or newer) and Docker with the NVIDIA container toolkit; on such a machine, leave `GPU_BOX_COMMAND` empty, run `setup.sh` once and set `GPU_HOST`.
 
 ## Keys
 
-- **Admin key:** your own key. Verda installs it for `root`, and `setup.sh` runs over it.
-- **Job key:** `ssh-keygen -t ed25519 -N "" -f ph_gpu`. Its private half goes to the API as `GPU_SSH_PRIVATE_KEY`: the raw PEM in double quotes, not base64. Its public half reaches only `run-job`, as user `ph`.
-
-## Bring it up
-
 ```bash
-set -a; . ./.env; set +a          # VERDA_CLIENT_ID, VERDA_CLIENT_SECRET
-uv run --with verda==1.25.0 infra/gpu/box.py up ~/.ph-gpu-box.json ~/.ssh/id_ed25519.pub
-IP=$(jq -r .ip ~/.ph-gpu-box.json)
-head -c 32 /dev/urandom | base64 > job.secret   # same value as the API's JOB_TOKEN_SECRET
-scp infra/gpu/setup.sh infra/gpu/slurm-setup.sh infra/gpu/run-job infra/gpu/prep_tinystories.py ph_gpu.pub job.secret root@$IP:/root/
-ssh root@$IP bash /root/setup.sh /root/ph_gpu.pub /root/job.secret   # about 10 min; prints the host key last
+mkdir -p ~/.atelier-gpu && chmod 700 ~/.atelier-gpu
+ssh-keygen -q -t ed25519 -N "" -C atelier-gpu-admin -f ~/.atelier-gpu/admin   # root on a new box
+ssh-keygen -q -t ed25519 -N "" -C atelier-gpu-ph -f ~/.atelier-gpu/ph         # run-job only, as user ph
 ```
 
-The last line `setup.sh` prints is the box's host key; it goes into the Boat VM's `known_hosts` as `<IP> <key>`.
+The admin key's private half goes to the API as `GPU_ADMIN_SSH_PRIVATE_KEY`, the ph key's as `GPU_SSH_PRIVATE_KEY`: the raw PEM in double quotes, not base64.
+
+## Once: the admin key and the cache volume
+
+```bash
+set -a; . api/.env; set +a          # VERDA_CLIENT_ID, VERDA_CLIENT_SECRET
+BOX="uv run --with verda==1.25.0 infra/gpu/box.py"
+$BOX list                           # atelier-gpu-* instances, the cache volume, which types are in stock where
+$BOX init ~/.atelier-gpu/admin.pub --location FIN-03 --size 150
+```
+
+A box can start only where the volume is. Pick the location where `list` shows the most types in stock. The first box formats the volume, after `lsblk` on it has shown which device is the empty one:
+
+```bash
+ssh root@$IP bash /root/atelier-gpu/setup.sh --format-cache /dev/vdb
+```
+
+`--format-cache` refuses a device that holds a filesystem or a partition table.
+
+## By hand
+
+```bash
+$BOX up atelier-gpu-manual                     # prints {"id", "host", ...}
+IP=<host>
+# ~/.atelier-gpu/job.secret holds JOB_TOKEN_SECRET from api/.env.
+tar -C infra/gpu -cf - setup.sh slurm-setup.sh run-job jobtoken.py doctor.py images.py images.json images prep_tinystories.py \
+  -C ~/.atelier-gpu ph.pub job.secret | ssh -i ~/.atelier-gpu/admin root@$IP 'mkdir -p /root/atelier-gpu && tar -xf - -C /root/atelier-gpu'
+ssh -i ~/.atelier-gpu/admin root@$IP bash /root/atelier-gpu/setup.sh /root/atelier-gpu/ph.pub /root/atelier-gpu/job.secret
+$BOX down atelier-gpu-manual                   # deletes the instance and its OS disk; keeps the volume
+```
+
+`setup.sh` prints how many seconds each stage took and ends with `doctor`'s verdict. On an empty volume it pulls Halo (14.6 GB compressed), builds the torch image and downloads the models; on a filled one it does none of that.
 
 ## Check it
 
 ```bash
-tar -cf - --files-from /dev/null | ssh -i ph_gpu ph@$IP "run smoke gpu 120 -- nvidia-smi -L"
-ssh -i ph_gpu ph@$IP "fetch smoke gpu" | tar -tf -
-ssh -i ph_gpu ph@$IP true          # refused with the usage line: the key reaches run-job only
+ssh -i ~/.atelier-gpu/ph ph@$IP doctor        # {"passed": true, ...} or the problems
+ssh -i ~/.atelier-gpu/ph ph@$IP status        # {"jobs": 0, "idle_seconds": ...}
+TOKEN=$(cd api && uv run python -c 'from app import jobtokens; print(jobtokens.job("smoke", "T1", "gpu", "J1", 1, 1, 120))')
+tar -cf - --files-from /dev/null | ssh -i ~/.atelier-gpu/ph ph@$IP "job $TOKEN -- nvidia-smi -L"
+ssh -i ~/.atelier-gpu/ph ph@$IP true          # refused with the usage line: the key reaches run-job only
 ```
 
-The full readiness check is the demo through `ph gpu` from a Boat VM.
+## Grow the volume
+
+```bash
+uv run --with verda==1.25.0 python -c 'import os; from verda import VerdaClient
+v = VerdaClient(os.environ["VERDA_CLIENT_ID"], os.environ["VERDA_CLIENT_SECRET"])
+vol = next(x for x in v.volumes.get() if x.name == "atelier-gpu-cache"); v.volumes.increase_size(vol.id, 200)'
+```
+
+The next box's `setup.sh` grows the filesystem to match.
 
 ## Copy an artifact to the CPU host
 
 ```bash
-python infra/gpu/collect.py $IP ph_gpu model   RUN EXP  /srv/artifacts/<run_id>/<exp_id>   # out/ via fetch
-python infra/gpu/collect.py $IP ph_gpu dataset RUN NAME /srv/artifacts/<run_id>/<name>   # /data/shared via get
+PH_FETCH_TOKEN=$(cd api && uv run python -c 'from app import jobtokens; print(jobtokens.fetch("RUN", "EXP"))') python infra/gpu/collect.py $IP ~/.atelier-gpu/ph model RUN EXP /srv/artifacts/<run_id>/<exp_id>   # out/ via fetch
+PH_FETCH_TOKEN=$(cd api && uv run python -c 'from app import jobtokens; print(jobtokens.data("RUN", "NAME", "get"))') python infra/gpu/collect.py $IP ~/.atelier-gpu/ph dataset RUN NAME /srv/artifacts/<run_id>/<name>   # /data/shared via get
 ```
+
+`queue`, `status` and `doctor` still run on the key alone and print other runs' job names.
 
 Writes `artifact.tar` and `artifact.json` (size, sha256). Refused past 500 MB (`PH_ARTIFACT_CAP_BYTES`).
-
-## Take it down
-
-```bash
-uv run --with verda==1.25.0 infra/gpu/box.py down ~/.ph-gpu-box.json
-```
-
-This deletes the instance, its 200 GB OS volume and the admin key registered with Verda.

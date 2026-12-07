@@ -101,7 +101,7 @@
   "limits": {
    "gpu_budget_seconds": 600,
    "cpu_job_seconds": 600,
-   "jobs_per_experiment": 4,
+   "jobs_per_experiment": 3,
    "identical_failures": 2,
    "agent_turns": 60,
    "wall_clock_seconds": 1500,
@@ -146,7 +146,7 @@
    "experiment_id": "web",
    "track_id": "T1",
    "kind": "web",
-   "command": "ph web search 'hidden layer width small classifier' --n 5",
+   "command": "atelier web search 'hidden layer width small classifier' --n 5",
    "inputs": [],
    "outputs": [],
    "exit_code": 0,
@@ -160,7 +160,7 @@
    "experiment_id": "E1",
    "track_id": "T1",
    "kind": "gpu",
-   "command": "python train.py --config config.yaml --seed 0",
+   "command": "python train.py --hidden 256 --layers 2 --seed 0",
    "inputs": [
     {
      "path": "E1/config.yaml",
@@ -188,7 +188,7 @@
    "experiment_id": "E1",
    "track_id": "T1",
    "kind": "gpu",
-   "command": "python train.py --config config.yaml --seed 1",
+   "command": "python train.py --hidden 256 --layers 2 --seed 1",
    "inputs": [
     {
      "path": "E1/config.yaml",
@@ -216,7 +216,7 @@
    "experiment_id": "E2",
    "track_id": "T1",
    "kind": "gpu",
-   "command": "python train.py --config config.yaml --seed 0",
+   "command": "python train.py --hidden 128 --layers 3 --seed 0",
    "inputs": [
     {
      "path": "E2/config.yaml",
@@ -307,14 +307,14 @@
    "hypothesis_id": "H1",
    "verdict": "supported",
    "computed": false,
-   "evidence": "Validation loss fell on both seeds: from 0.53 to 0.412 [E1:val_loss_seed0] and from 0.527 to 0.405 [E1:val_loss_seed1].",
+   "evidence": "Validation loss fell on both seeds: from 0.53 to [E1:val_loss_seed0] and from 0.527 to [E1:val_loss_seed1].",
    "agent_note": null
   },
   {
    "hypothesis_id": "H2",
    "verdict": "refuted",
    "computed": false,
-   "evidence": "The third layer raised validation loss from 0.53 to 0.598 [E2:val_loss].",
+   "evidence": "The third layer raised validation loss from 0.53 to [E2:val_loss].",
    "agent_note": null
   },
   {
@@ -325,7 +325,7 @@
    "agent_note": null
   }
  ],
- "report_md": "# Example: a wider hidden layer\n\nThis is an example run. Nothing in it was measured: the numbers were written by hand to show what a run's record holds.\n\n## What was asked\n\nWhether a wider hidden layer lowers the validation loss of a small classifier. One source says width helps up to a point [S1], and another says a third layer helps only when the training set is large [S2].\n\n## What the run found\n\n| Experiment | Change | Validation loss |\n|---|---|---|\n| E1, seed 0 | width 128 to 256 | 0.412 [E1:val_loss_seed0] |\n| E1, seed 1 | width 128 to 256 | 0.405 [E1:val_loss_seed1] |\n| E2 | a third layer | 0.598 [E2:val_loss] |\n\nWidth helped on both seeds. The third layer did not: its loss is above the baseline of 0.53.\n\nE3 rendered a clip and a still [E3:frames_rendered]. In this example both are a test pattern.\n\n## Limits\n\nTwo seeds are few. A citation written as code, such as `ph cite [S1]`, stays as text.\n",
+ "report_md": "# Example: a wider hidden layer\n\nThis is an example run. Nothing in it was measured: the numbers were written by hand to show what a run's record holds.\n\n## What was asked\n\nWhether a wider hidden layer lowers the validation loss of a small classifier. One source says width helps up to a point [S1], and another says a third layer helps only when the training set is large [S2].\n\n## What the run found\n\n| Experiment | Change | Validation loss |\n|---|---|---|\n| E1, seed 0 | width 256 | [E1:val_loss_seed0] |\n| E1, seed 1 | width 256 | [E1:val_loss_seed1] |\n| E2 | a third layer | [E2:val_loss] |\n\nWidth helped on both seeds. The third layer did not: its loss is above the baseline of 0.53.\n\nE3 rendered a clip and a still [E3:frames_rendered]. In this example both are a test pattern.\n\n## Limits\n\nTwo seeds are few. A citation written as code, such as `atelier cite [S1]`, stays as text.\n",
  "next_directions": [
   "Repeat E1 on five seeds.",
   "Try a width of 512, where the first source says the gain stops."
@@ -383,5 +383,11 @@
    "bytes": 1327,
    "job_id": "J5"
   }
- ]
+ ],
+ "license": null,
+ "node": null,
+ "fork_of": null,
+ "reproduces": null,
+ "reproduction": null,
+ "code": []
 }

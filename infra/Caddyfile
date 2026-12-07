@@ -1,20 +1,24 @@
-# Routes of the CPU host. SITE_ADDRESS is the sslip.io name, for example 203-0-113-7.sslip.io; Caddy
-# gets its Let's Encrypt certificate on first request.
+# Routes of the host. SITE_ADDRESS is the node, APPVIEW_ADDRESS the registry; an sslip.io name,
+# such as 203-0-113-7.sslip.io, works for either without a DNS record. Caddy gets each Let's
+# Encrypt certificate on the first request.
 {$SITE_ADDRESS} {
 	encode zstd gzip
 
-	# The run gateway: ph web and, with the pivot, the board, jobs, proposals, publish and the LLM gateway,
-	# called from the run VMs. A per-run (later per-track) bearer token, checked by the API, is the
-	# credential. The LLM gateway streams server-sent events, so responses are flushed at once.
-	handle /api/runs/* {
+	# The run gateway: only the routes a run's VM calls (read, the GPU box's address, datasets,
+	# the board, web search and fetch, the LLM gateway). A per-run bearer token, checked by the
+	# API, is the credential. The LLM gateway streams server-sent events, so responses are flushed
+	# at once. Every other /api/runs/* route is the owner's (detail, events, media, desktop, test)
+	# and goes through the handle below. api/app/owner.py exempts the same routes from the owner
+	# login, and a test compares the two patterns.
+	@vm path_regexp ^/api/runs/[^/]+/(read|gpu|data|board|web/(search|fetch)|llm/anthropic/v1/messages(/count_tokens)?|llm/openai/v1/chat/completions)$
+	handle @vm {
 		reverse_proxy api:8000 {
 			flush_interval -1
 		}
 	}
 
-	# No login: anyone with the URL can use the site and approve a run. To restore it, put back at
-	# the top of this block:
-	# basic_auth { {$BASIC_AUTH_USER} {$BASIC_AUTH_HASH} }
+	# No basic_auth here: the API checks the owner's login itself (OWNER_PASSWORD), so the owner
+	# routes stay closed even when a request reaches the API without passing Caddy.
 	handle {
 		handle /api/* {
 			reverse_proxy api:8000
@@ -26,3 +30,7 @@
 		}
 	}
 }
+
+# The registry's site, which network.yaml mounts as /etc/caddy/sites/registry.caddy. Without
+# network.yaml the glob matches nothing, which Caddy logs as a warning and accepts.
+import /etc/caddy/sites/*.caddy

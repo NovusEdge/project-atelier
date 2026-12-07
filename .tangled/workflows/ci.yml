@@ -49,3 +49,23 @@ workflows:
         command: |
           export PATH="$HOME/.local/bin:$PATH"
           just ci-web
+
+  e2e:
+    when:
+      - event: ["push"]
+        branch: ["main"]
+      - event: ["pull_request"]
+        branch: ["main"]
+    engine: microvm
+    image: almalinux10
+    environment:
+      UV_PYTHON: "3.13"
+    steps:
+      - name: Install tar, gzip and libatomic
+        command: sudo dnf install -y -q tar gzip libatomic
+      - name: Install uv, Node, pnpm and just
+        command: ci/setup.sh e2e
+      - name: Publish an example run through a local PLC directory and PDS
+        command: |
+          export PATH="$HOME/.local/bin:$PATH"
+          just e2e
