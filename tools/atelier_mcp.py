@@ -5,8 +5,8 @@
 """atelier as MCP tools: open a session, talk to its lead, approve a plan, follow the run.
 
 Talks to a deployed atelier over its web API. Settings come from the environment:
-ATELIER_URL (https://<host>), ATELIER_USER and ATELIER_PASSWORD (the site's
-basic auth). Add it to Claude Code with:
+ATELIER_URL (https://<host>), ATELIER_USER and ATELIER_PASSWORD (the node's
+owner login). Add it to Claude Code with:
 
   claude mcp add atelier -e ATELIER_URL=... -e ATELIER_USER=... \\
     -e ATELIER_PASSWORD=... -- uv run --script tools/atelier_mcp.py
@@ -80,7 +80,7 @@ def _client() -> httpx.AsyncClient:
     user = os.environ.get("ATELIER_USER", "")
     return httpx.AsyncClient(
         base_url=os.environ["ATELIER_URL"].rstrip("/") + "/api",
-        # The API has no login of its own; a deployment behind basic auth needs these.
+        # The node's owner login, which the API checks itself (api/app/owner.py).
         auth=(user, os.environ.get("ATELIER_PASSWORD", "")) if user else None,
         timeout=60,
     )

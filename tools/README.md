@@ -1,13 +1,13 @@
 # Atelier from an MCP client
 
-Atelier runs machine-learning research for you: it reads the papers, proposes a plan and, once you approve, runs the experiments. `atelier_mcp.py` lets Claude Code, Claude Desktop, Codex or any other MCP client use a running Atelier API. You open a session with a lead agent, talk to it about your question, read its plan, approve a version, follow the run, and read the findings, all from the chat. The server calls the API over HTTP, and nothing runs on your machine except the script.
+[Atelier](../README.md) runs machine-learning research for you: it reads the papers, proposes a plan and, once you approve, runs the experiments. [The MCP server](atelier_mcp.py) lets Claude Code, Claude Desktop, Codex or any other MCP client use a running node. You open a session with a lead agent, talk to it about your question, read its plan, approve a version, follow the run, and read the findings, all from the chat. The server calls [the node's API](../api/README.md) over HTTP, and nothing runs on your machine except the script.
 
 ## What you need
 
 - [uv](https://docs.astral.sh/uv/). The script declares its own dependencies (`mcp`, `httpx`), so there is nothing else to install.
 - A clone of this repository.
-- The address of an Atelier API you may use, as `ATELIER_URL`. The examples below write it as `https://atelier.example.org`.
-- If that deployment sits behind basic auth, also `ATELIER_USER` and `ATELIER_PASSWORD`. The API has no login of its own, so a deployment that anyone can reach should sit behind one.
+- The address of a node you may use, as `ATELIER_URL`. The examples below write it as `https://atelier.example.org`.
+- That node's owner login, as `ATELIER_USER` and `ATELIER_PASSWORD`. A node has one login, and its API asks for it on every route this server calls. The user is `owner` unless the node sets `OWNER_USER`, and the password is the node's `OWNER_PASSWORD`. The script sends a login only when `ATELIER_USER` is set.
 
 ## Claude Code
 
@@ -16,6 +16,7 @@ From the repository root:
 ```sh
 claude mcp add atelier --scope user \
   -e ATELIER_URL=https://atelier.example.org \
+  -e ATELIER_USER=owner -e ATELIER_PASSWORD='<password>' \
   -- uv run --script "$PWD/tools/atelier_mcp.py"
 ```
 
@@ -75,6 +76,11 @@ A first session: `new_project`, then `new_session` with your question, then `say
 
 ## When something goes wrong
 
-- **`-> 401`** in a tool error means the user or password is wrong.
-- **`cannot reach atelier`** means the API is down or unreachable from your network. The server retries for about 12 seconds first, which covers a redeploy.
-- **`watch_command` without the server's environment.** It writes the settings to `~/.cache/atelier/env`, readable only by you, so the shell command it returns works without them.
+- `-> 401` in a tool error means the user or password is missing or wrong.
+- `-> 503: set OWNER_PASSWORD` means the node has no owner password set. Until it has one, every route this server calls answers 503.
+- `cannot reach atelier` means the API is down or unreachable from your network. The server retries for about 12 seconds first, which covers a redeploy.
+- `watch_command` returns a shell command that runs without the server's environment. To make that work it writes the three settings, the password included, to `~/.cache/atelier/env`, readable only by you.
+
+## Changing the server
+
+The script is one file with its dependencies declared at the top, and no test covers it. It calls the node's routes for projects, sessions, models and runs, which [`openapi.json`](../openapi.json) describes, so a change to one of those routes needs a change here. `watch` is a second mode of the same script, for a shell: `uv run --script tools/atelier_mcp.py watch RUN_ID` prints one line per run event and exits when the run ends.
