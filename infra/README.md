@@ -91,14 +91,11 @@ DC='docker compose -f infra/compose.yaml -f infra/network.yaml --profile deploy 
 $DC stop api registry
 $DC exec -T db pg_restore -U atelier -d atelier --clean --if-exists < /srv/backups/atelier-<day>.dump
 $DC exec -T db pg_restore -U atelier -d atelier_registry --clean --if-exists < /srv/backups/atelier_registry-<day>.dump
+tar -xzf /srv/backups/runs-<day>.tar.gz -C /srv
 $DC start api registry
 ```
 
-The bundle folders go back from their archive, before the services start. A published run cannot be rebuilt by opening it again: the reopened folder would lose its licence and node DID, and re-attestation compares the CID of the `bundle.json` that was published.
-
-```sh
-tar -xzf /srv/backups/runs-<day>.tar.gz -C /srv
-```
+The bundle folders go back from their archive (the `tar` line), before the services start. A published run cannot be rebuilt by opening it again: the reopened folder would lose its licence and node DID, and re-attestation compares the CID of the `bundle.json` that was published.
 
 The rest can be rebuilt: the mirror from Tap's backfill (`REGISTRY_REBUILDING`) and Caddy's certificates by Caddy.
 

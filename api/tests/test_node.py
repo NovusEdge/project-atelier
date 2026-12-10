@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import get_engine
 from app.main import create_app
-from app.models import PublicationRow, RunFileRow, VmRow
+from app.models import PublicationRow, RunFileRow, RunRow, VmRow
 from app.net import atproto, bundles, writer
 from app.net import node as node_api
 
@@ -446,8 +446,9 @@ def test_open_refuses_unfinished(node, runs):
         vm = s.get(VmRow, ("r3", "V1"))
         vm.sandbox_id, vm.state = "bx_r3", "open"
         s.commit()
+        wanted = writer.bundle_id(s.get(RunRow, "r3"))
     before = sorted(p.name for p in runs.iterdir())
-    assert node.post("/api/node/runs/r3/open").status_code == 404
+    assert node.post(f"/api/node/runs/{wanted}/open").status_code == 404
     assert sorted(p.name for p in runs.iterdir()) == before
 
 

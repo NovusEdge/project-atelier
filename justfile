@@ -46,6 +46,10 @@ examples:
     uvx python -m verify fixtures/runs/*/
     uvx python bundle/index.py fixtures/runs
 
+# Rewrite the site's /docs pages from publish/docs/design.md and governance.md. publish/test_docs_pages.py fails when they are stale.
+docs-pages:
+    uvx --with markdown-it-py python publish/docs_pages.py
+
 # Publish an example run through a local PLC directory and PDS into the registry. Needs Node.
 e2e:
     cd e2e && pnpm install --frozen-lockfile

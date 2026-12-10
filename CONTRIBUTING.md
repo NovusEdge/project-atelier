@@ -1,6 +1,6 @@
 # Contributing to Atelier
 
-Thank you for looking. Atelier is young and under construction, so the most useful first step is often a question or a small fix. To ask a question, open an issue on Tangled. This page says how a change gets in.
+Atelier is young and under construction, so the most useful first step is often a question or a small fix. To ask a question, open an issue on Tangled. This page says how a change gets in.
 
 ## An account
 
